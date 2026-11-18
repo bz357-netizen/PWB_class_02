@@ -17,7 +17,7 @@ export default function ProcessFilm({ params, stats, onPatch, onHide }) {
   const paused = params.processPaused === true
   const recording = params.processRecord === true || film?.recording === true
   const title = film?.title || PROCESS_STAGES[0].title
-  const detail = film?.detail || 'Wire sphere first. Then land, color, sea, town, walker.'
+  const detail = film?.detail || 'Wire sphere first. Then land, color, sea, town, companion.'
   const step = film?.step ?? 1
   const steps = film?.steps ?? PROCESS_STAGES.length
 

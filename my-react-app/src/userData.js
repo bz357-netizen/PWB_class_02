@@ -17,6 +17,7 @@ import {
   createOceanParams,
 } from './planet.js'
 import {
+  AGENT_DESIGNS,
   AGENT_MODES,
   FOLLOW_MODES,
   LOOK_SLOTS,
@@ -24,8 +25,7 @@ import {
   createAgentParams,
   defaultAgentLook,
 } from './planetAgent.js'
-import { MAX_CARS, createTownParams } from './planetTown.js'
-import { createSkinParams } from './skinStudio.js'
+import { MAX_CARS, createTownParams, roadBendFrom, roadPointsFrom } from './planetTown.js'
 import { createProcessParams } from './worldProcess.js'
 import { db } from './firebase.js'
 
@@ -60,11 +60,15 @@ function restoreLook(value) {
 function restoreAgent(source) {
   const out = {
     planetAgent: source.planetAgent !== false,
+    planetAgentDesign: oneOf(source.planetAgentDesign, AGENT_DESIGNS.map(item => item.id), 'scout'),
     planetAgentAuto: source.planetAgentAuto !== false,
+    planetAgentChatter: source.planetAgentChatter !== false,
     planetFollow: oneOf(source.planetFollow, FOLLOW_IDS, AGENT_DEFAULTS.planetFollow),
     planetAgentMode: oneOf(source.planetAgentMode, AGENT_MODE_IDS, AGENT_DEFAULTS.planetAgentMode),
     planetAgentEmote: null,
     planetRoads: source.planetRoads !== false,
+    planetRoadBend: roadBendFrom(source.planetRoadBend),
+    planetRoadPoints: roadPointsFrom(source.planetRoadPoints),
     seedLock: source.seedLock !== false,
     planetAgentLook: restoreLook(source.planetAgentLook),
   }
@@ -188,11 +192,15 @@ export function snapshotParams(params) {
       planetRelief: params.planetRelief,
       ...Object.fromEntries(OCEAN_KEYS.map((key) => [key, params[key]])),
       planetAgent: params.planetAgent !== false,
+      planetAgentDesign: oneOf(params.planetAgentDesign, AGENT_DESIGNS.map(item => item.id), 'scout'),
       planetAgentAuto: params.planetAgentAuto !== false,
+      planetAgentChatter: params.planetAgentChatter !== false,
       planetFollow: params.planetFollow,
       planetAgentMode: params.planetAgentMode,
       planetAgentLook: params.planetAgentLook ?? defaultAgentLook(),
       planetRoads: params.planetRoads !== false,
+      planetRoadBend: roadBendFrom(params.planetRoadBend),
+      planetRoadPoints: roadPointsFrom(params.planetRoadPoints),
       seedLock: params.seedLock !== false,
       ...Object.fromEntries(Object.keys(AGENT_RANGES).map((key) => [key, params[key]])),
       planetSpin: params.planetSpin,
@@ -247,7 +255,6 @@ export function restoreParams(saved, base) {
     planetRelief: num(source.planetRelief, base.planetRelief ?? 0.55, 0, 1.5),
     ...restoreOcean(source),
     ...restoreAgent(source),
-    ...createSkinParams(),
     ...createProcessParams(),
     planetSpin: num(source.planetSpin, base.planetSpin ?? 0.2, 0, 1),
     planetStepped: source.planetStepped === true,

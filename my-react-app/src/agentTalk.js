@@ -9,7 +9,7 @@ const TALK = {
     greetings: [
       "I'm under the waterline. The mesh is still here — a house is not allowed.",
       "This is the lake. I can stand on the seabed. I cannot plant a town.",
-      "Look up. A saucer is hovering the deep water. Settlement still cannot.",
+      "Look around. My companions and I explore this world, while settlements stay on dry land.",
     ],
     fallbacks: [
       "It's wet down here. Ask me about shore, or why nothing is built in the lake.",
@@ -51,7 +51,7 @@ const TALK = {
     ],
     fallbacks: [
       "Ask me about the walls, the road, or why this house is not in the lake.",
-      "I'm the walker, not the resident. The box is solid.",
+      "I'm the companion, not the resident. The box is solid.",
     ],
     hi: ["Hi. Don't walk into the wall — I already tried.", "Hey. Someone could live here. I just bounce off the footprint."],
     going: ["Around the house, then back to the road. The door is painted, not open.", "Wherever the box isn't. Walls shove me out."],
@@ -70,7 +70,7 @@ const TALK = {
     ],
     fallbacks: [
       "Ask me where the road goes, or why it never paints across the lake.",
-      "Asphalt, paint, a walker. That's the Messenger street on a class planet.",
+      "Asphalt, paint, a companion. That's the Messenger street on a class planet.",
     ],
     hi: ["Hi. Keep to the side — cars own the middle.", "Hey. Roads are the skeleton. Houses hang off them."],
     going: ["Along this strip, town to town, as long as the path stays dry.", "Follow the paint. If it hits water, the path was never drawn."],
@@ -141,11 +141,11 @@ const TALK = {
       { id: 'land', label: 'Why stay on dry land?' },
     ],
     greetings: [
-      "Hey. I'm the walker on this ball. Settlement has to follow the ground — same as me.",
+      "Hey. I'm the companion on this ball. Settlement has to follow the ground — same as me.",
       "You found me. I only stand where the land can hold a house.",
     ],
     fallbacks: [
-      "I'm just a walker. Try asking about the land, the water, or the town.",
+      "I'm just a companion. Try asking about the land, the water, or the town.",
       "Say that again? I know houses, trees, cars, and dry ground.",
       "Hmm. Ask me where I'm going, or why nothing sits in the lake.",
     ],
@@ -211,7 +211,7 @@ export function agentReply(line, ctx = {}) {
   }
   if (/\b(name|who are you|what are you)\b/.test(t)) {
     return {
-      text: "I'm the class walker. Same robot as the three.js example, but I have to obey the land.",
+      text: "I'm your companion, with a custom body and expressive animations. I still have to obey the land.",
       emote: 'Wave',
     }
   }
@@ -265,12 +265,6 @@ export function agentReply(line, ctx = {}) {
     return {
       text: 'If I get boxed in I try a sharper turn, then I reverse. Ask me about the land if you want the rule.',
       emote: 'Yes',
-    }
-  }
-  if (/\b(ufo|saucer|alien|ship)\b/.test(t)) {
-    return {
-      text: 'A saucer sits over the middle of the ocean. Deep water, no land, no house. That is the point.',
-      emote: 'Wave',
     }
   }
   if (/\b(messenger)\b/.test(t)) {

@@ -134,7 +134,7 @@ Replace only the text after `=`. Leave the other five lines. Save, then restart 
 
 **Web Push certificates** in Firebase is the wrong screen. That page is for Cloud Messaging. Do not click **Generate key pair**.
 
-The `apiKey` is on **项目设置 → 常规 → 您的应用**, inside `firebaseConfig`. Copy the text in quotes on the `apiKey` line. It starts with `AIza`.
+The `apiKey` is on **Project settings → General → Your apps**, inside `firebaseConfig`. Copy the text in quotes on the `apiKey` line. It starts with `AIza`.
 
 9.
 
@@ -143,12 +143,12 @@ After the key was fixed, the panel said `auth/configuration-not-found`. The key 
 In the Firebase console, project **PWB2026**:
 
 1. Open [https://console.firebase.google.com/](https://console.firebase.google.com/) and click **PWB2026**.
-2. Left menu: **Authentication** (身份验证). If you only see **构建**, open that first.
-3. Click **Get started** (开始使用).
-4. Open **Sign-in method** (登录方法).
-5. Click **Email/Password** (电子邮件/密码).
-6. Turn on the first switch, **Enable** (启用). Leave the second switch off.
-7. Click **Save** (保存).
+2. Left menu: **Authentication**. If you only see **Build**, open that first.
+3. Click **Get started**.
+4. Open **Sign-in method**.
+5. Click **Email/Password**.
+6. Turn on the first switch, **Enable**. Leave the second switch off.
+7. Click **Save**.
 
 Then use **Create** in the app. The password must be at least 6 characters. This console change does not need another dev-server restart.
 
@@ -160,7 +160,7 @@ The public site is:
 
 https://pwb2026-3cb0f.web.app
 
-In the console: **Hosting** (托管), under **构建** if the left menu is collapsed. The address at the top ends in `.web.app`.
+In the console: **Hosting**, under **Build** if the left menu is collapsed. The address at the top ends in `.web.app`.
 
 The settings URL for the web app (`settings/general/web:…`) shows `firebaseConfig`. It is not the website link.
 

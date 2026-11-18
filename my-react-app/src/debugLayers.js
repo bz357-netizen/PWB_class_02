@@ -48,7 +48,7 @@ export const DEBUG_MORE = [
   },
   {
     id: 'agent',
-    label: 'Walker',
+    label: 'Companion',
     see: 'Yellow cage around the robot, blue line for the way it is facing. Walls and tree trunks are solid, so this cage is what bumps them.',
   },
 ]
@@ -120,7 +120,7 @@ export function debugChallenges(params, stats) {
       id: 'jam',
       kind: 'logic',
       title: 'Fight: the walker is stuck',
-      detail: `It is bumping ${stats.agent.place ?? 'a house or tree'}. Turn on Walker. The yellow cage is the solid body. Tight lots can trap it.`,
+      detail: `It is bumping ${stats.agent.place ?? 'a house or tree'}. Turn on Companion. The yellow cage is the solid body. Tight lots can trap it.`,
     })
   }
 

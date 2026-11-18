@@ -11,13 +11,16 @@ import {
   seaRadius,
   sortedStops,
 } from './planet.js'
-import { LOOK_SWATCHES, createPlanetAgent } from './planetAgent.js'
+import { agentDesign, createPlanetAgent } from './planetAgent.js'
+import { createBubbleLayer } from './companionBubbles.js'
+import { pushChat } from './companionChat.js'
 import { SHORE_CLEAR, createPlanetTown, townFingerprint } from './planetTown.js'
 import { createPlanetUfo } from './planetUfo.js'
 import { blockedAt, createSurfaceSampler, groundRadius } from './planetWalker.js'
 import { inspectFingerprint, latLonFromDir, round2, vec3 } from './inspectEntity.js'
 import { formatProcessTime, processAt, processCaption } from './worldProcess.js'
 
+const HOUSE_LABELS = { land: 'Land cottage', water: 'Water house', mountain: 'Mountain cabin' }
 const INK = 0x1e2b2b
 /** Ink outline thickness in world units (planet radius is 10). */
 const OUTLINE = 0.14
@@ -33,6 +36,7 @@ const WEATHER_LIGHT = {
   fog: { sun: 1.2, ambient: 1.8 },
   rain: { sun: 1.1, ambient: 1.4 },
   storm: { sun: 0.7, ambient: 1.1 },
+  snow: { sun: 1.3, ambient: 1.7 },
 }
 
 /** Three flat light bands: shadow, mid, lit. */
@@ -202,6 +206,7 @@ export default function PlanetCanvas({
   talkOpenRef,
   ufoOpenRef,
   inspectOnRef,
+  companionApiRef,
   onTalk,
   onUfo,
   onInspectMode,
@@ -264,6 +269,7 @@ export default function PlanetCanvas({
     const talkCam = {
       on: false,
       kind: null,
+      id: null,
       pos: new THREE.Vector3(),
       up: new THREE.Vector3(),
       target: new THREE.Vector3(),
@@ -279,7 +285,8 @@ export default function PlanetCanvas({
     const lockTalkCamera = () => {
       saveTalkCamera()
       const info = agent.getCollision()
-      agent.root.getWorldPosition(talkLook)
+      talkCam.id = agent.focusId()
+      agent.focusObject().getWorldPosition(talkLook)
       talkUp.copy(info.dir).transformDirection(planet.matrixWorld).normalize()
       talkFwd.copy(info.forward).transformDirection(planet.matrixWorld).normalize()
       const size = Math.max(0.28, info.size ?? 0.5)
@@ -373,11 +380,29 @@ export default function PlanetCanvas({
     const groundInkMat = makeOutlineMaterial(OUTLINE)
     const groundInk = new THREE.Mesh(groundGeom, groundInkMat)
     planet.add(groundInk)
-    const agent = createPlanetAgent({
-      gradientMap: toonRamp,
-      makeInk: () => makeOutlineMaterial(0),
-    })
+    // All four companions (Scout, Nova, Atlas, Ember) share one root and roam independently.
+    const agent = createPlanetAgent()
     planet.add(agent.root)
+
+    // Speech / thought bubbles follow each companion; chat history stays per companion.
+    const bubbles = createBubbleLayer(mount)
+    agent.setListener((event) => {
+      bubbles.handle(event)
+      if (event.type !== 'line') return
+      if (event.source === 'encounter') pushChat(event.id, { from: 'peer', text: event.text, peers: event.peers })
+      else if (event.source === 'self' || event.source === 'event') {
+        pushChat(event.id, { from: event.kind === 'think' ? 'think' : 'self', text: event.text })
+      }
+    })
+    if (companionApiRef) {
+      companionApiRef.current = {
+        say: agent.say,
+        express: agent.express,
+        notifyHuman: agent.notifyHuman,
+        socialState: agent.socialState,
+      }
+    }
+    const bubbleOccluders = []
     const ufo = createPlanetUfo({
       gradientMap: toonRamp,
       makeInk: () => makeOutlineMaterial(0),
@@ -588,6 +613,7 @@ export default function PlanetCanvas({
         ...town.counts,
         hover,
         agent: agentInfo,
+        agentSocial: agent.socialState?.() ?? null,
         townMs,
         ufo: ufo.root.visible,
         inspect: inspectOnRef?.current === true ? inspectPick : null,
@@ -867,20 +893,22 @@ export default function PlanetCanvas({
         return
       }
 
-      const look = params.planetAgentLook ?? {}
       const sea = seaRadius(params)
       if (inspectTarget.type === 'walker') {
-        agent.root.updateMatrixWorld(true)
-        inspectBox.setFromObject(agent.root)
+        const who = agentDesign(inspectTarget.id)
+        const isFocus = who.id === agent.focusId()
+        const body = agent.groupOf(who.id)
+        body.updateMatrixWorld(true)
+        inspectBox.setFromObject(body)
         markInspectBox(inspectBox)
-        const pose = agent.getCollision()
+        const pose = agent.getCollision(who.id)
         const world = inspectCenter
         const dir = dirFromWorld(world)
         const r = groundRadius(dir, params, surface)
         const at = latLonFromDir(dir)
         inspectPick = {
-          kind: 'Walker',
-          id: 'walker',
+          kind: who.name,
+          id: `companion-${who.id}`,
           transform: {
             position: vec3(world),
             scale: [round2(pose.size ?? 0.5), round2(pose.size ?? 0.5), round2(pose.size ?? 0.5)],
@@ -891,15 +919,13 @@ export default function PlanetCanvas({
           state: {
             moving: pose.moving ? 'walk' : 'idle',
             stuck: pose.stuck ?? 0,
-            place: agentInfo?.place ?? '—',
+            place: isFocus ? (agentInfo?.place ?? '—') : 'roaming',
             zone: r < sea ? 'water' : r < sea + SHORE_CLEAR ? 'shore' : 'land',
             delta: round2(r - sea),
-            talking: talkOpenRef?.current === true,
-            look: ['head', 'body', 'legs', 'feet']
-              .map((slot) => LOOK_SWATCHES[look[slot] ?? 0]?.label ?? 'Factory')
-              .join(' / '),
+            talking: isFocus && talkOpenRef?.current === true,
+            design: who.role,
           },
-          components: ['SkinnedMesh', 'Toon', 'Ink', 'Capsule', 'Mixer', 'Look'],
+          components: ['Custom geometry', 'Original animation rig', 'Capsule', 'Mixer', 'Expressions'],
         }
         return
       }
@@ -962,8 +988,8 @@ export default function PlanetCanvas({
         return
       }
 
-      const { type, index, mesh } = inspectTarget
-      instanceWorldBox(mesh, index)
+      const { type, index, mesh, instance } = inspectTarget
+      instanceWorldBox(mesh, instance ?? index)
       markInspectBox(inspectBox)
       const world = inspectCenter.clone()
       const dir = dirFromWorld(world)
@@ -983,12 +1009,23 @@ export default function PlanetCanvas({
           },
           state: {
             index,
+            building: HOUSE_LABELS[wall?.kind] ?? 'House',
             zone: r < sea ? 'water' : r < sea + SHORE_CLEAR ? 'shore' : 'land',
             delta: round2(r - sea),
             collider: 'OBB',
-            planted: 'dry footprint',
+            planted:
+              wall?.kind === 'water'
+                ? 'deck above the waves, piles in the seabed'
+                : wall?.kind === 'mountain'
+                  ? 'stable high ground'
+                  : 'dry footprint',
+            doorstep: wall?.reachable === false ? 'not reachable on foot' : 'reachable',
           },
-          components: ['InstancedMesh walls', 'Roof', 'Door', 'Toon', 'Ink', 'OBB'],
+          components: [
+            wall?.model === 'legacy' ? 'Placeholder house (models loading)' : 'GLB model (instanced)',
+            'Ink',
+            'OBB',
+          ],
         }
         return
       }
@@ -1081,12 +1118,13 @@ export default function PlanetCanvas({
         inspectTarget = { type: 'ground', point: hit.point.clone() }
         return
       }
+      const companionId = agent.idOf(hit.object)
+      if (companionId) {
+        inspectTarget = { type: 'walker', id: companionId }
+        return
+      }
       let node = hit.object
       while (node) {
-        if (node === agent.root) {
-          inspectTarget = { type: 'walker' }
-          return
-        }
         if (node === ufo.root) {
           inspectTarget = { type: 'ufo' }
           return
@@ -1119,7 +1157,7 @@ export default function PlanetCanvas({
       const r = groundRadius(pose.dir, params, surface)
       const sea = seaRadius(params)
       const delta = r - sea
-      agent.root.getWorldPosition(talkLook)
+      agent.focusObject().getWorldPosition(talkLook)
       talkUp.copy(pose.dir).transformDirection(planet.matrixWorld).normalize()
       lookRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize()
       const height = pose.size ?? 0.5
@@ -1317,6 +1355,10 @@ export default function PlanetCanvas({
         road: [0.28, 0.62, 0.78],
         crowd: [0.92, 0.62, 0.22],
         far: [0.62, 0.42, 0.78],
+        slope: [0.95, 0.85, 0.3],
+        cliff: [0.95, 0.5, 0.15],
+        shore: [0.3, 0.72, 0.9],
+        deep: [0.2, 0.4, 0.95],
       }
       for (let i = 0; i < refused.length; i++) {
         const p = refused[i]
@@ -1519,7 +1561,10 @@ export default function PlanetCanvas({
         lastBuild = performance.now()
       }
       if ((params.planetSeaLevel ?? 0) !== countedSea) countLand(params)
-      const nextTownKey = `${buildKey}|${townFingerprint(params)}`
+      // The model status is part of the key: when the GLB houses finish loading (or fail), the
+      // town is rebuilt once so the placeholder houses are replaced and never drawn together
+      // with the real ones.
+      const nextTownKey = `${buildKey}|${townFingerprint(params)}|${town.modelStatus()}`
       if (nextTownKey !== townKey && now - lastTown > TOWN_GAP_MS) {
         townKey = nextTownKey
         const townStarted = performance.now()
@@ -1549,7 +1594,7 @@ export default function PlanetCanvas({
       liveInspect(params)
       if (freezeCam) {
         const want = ufoFocus ? 'ufo' : 'agent'
-        if (!talkCam.on || talkCam.kind !== want) {
+        if (!talkCam.on || talkCam.kind !== want || (want === 'agent' && talkCam.id !== agent.focusId())) {
           if (want === 'ufo' && ufo.root.visible) lockUfoCamera()
           else if (want === 'agent' && agent.root.visible) lockTalkCamera()
         }
@@ -1567,7 +1612,7 @@ export default function PlanetCanvas({
         const follow = params.planetFollow ?? 'robot'
         const target =
           follow === 'robot' && params.planetAgent !== false
-            ? agent.root.getWorldPosition(followDir)
+            ? agent.focusObject().getWorldPosition(followDir)
             : null
         if (target && now > heldUntil) {
           followDir.normalize()
@@ -1655,6 +1700,16 @@ export default function PlanetCanvas({
       }
 
       renderer.render(scene, camera)
+      bubbleOccluders[0] = ground
+      bubbleOccluders[1] = town.root
+      bubbles.update({
+        camera,
+        width: mount.clientWidth,
+        height: mount.clientHeight,
+        anchorOf: agent.anchorOf,
+        occluders: bubbleOccluders,
+        shown: agent.isShown() && !params.debug?.hideAgent,
+      })
       if (recorder && processInfo) blitFilm(processInfo, processAt(processTime))
       frameId = requestAnimationFrame(animate)
     }
@@ -1669,7 +1724,7 @@ export default function PlanetCanvas({
       if (inspectCursorNow) {
         renderer.domElement.style.cursor = inspectCursorNow
       } else {
-        const overAgent = agent.root.visible && raycaster.intersectObject(agent.root, true).length > 0
+        const overAgent = Boolean(agent.idAt(raycaster, [ground, town.root]))
         const overUfo = ufo.root.visible && raycaster.intersectObject(ufo.root, true).length > 0
         renderer.domElement.style.cursor = overAgent || overUfo ? 'pointer' : ''
       }
@@ -1699,9 +1754,12 @@ export default function PlanetCanvas({
         publishStats()
         return
       }
-      const overAgent = agent.root.visible && raycaster.intersectObject(agent.root, true).length > 0
+      const agentId = agent.idAt(raycaster, [ground, town.root])
       const overUfo = ufo.root.visible && raycaster.intersectObject(ufo.root, true).length > 0
-      if (overAgent) onTalkRef.current?.(true)
+      if (agentId) {
+        agent.notifyHuman(agentId)
+        onTalkRef.current?.(true, agentId)
+      }
       else if (overUfo) onUfoRef.current?.(true)
       else {
         if (talkOpenRef?.current) onTalkRef.current?.(false)
@@ -1778,6 +1836,9 @@ export default function PlanetCanvas({
       depthOnly.dispose()
       inspectMark.geometry.dispose()
       inspectMark.material.dispose()
+      agent.setListener(null)
+      if (companionApiRef) companionApiRef.current = null
+      bubbles.dispose()
       agent.dispose()
       ufo.dispose()
       town.dispose()
@@ -1790,7 +1851,7 @@ export default function PlanetCanvas({
         mount.removeChild(renderer.domElement)
       }
     }
-  }, [paramsRef, debugOpenRef, talkOpenRef, ufoOpenRef, inspectOnRef])
+  }, [paramsRef, debugOpenRef, talkOpenRef, ufoOpenRef, inspectOnRef, companionApiRef])
 
   return <div className="galaxy-canvas" ref={mountRef} />
 }

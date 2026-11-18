@@ -132,22 +132,12 @@ export function worldBuildReport(params, stats) {
   )
 
   add(
-    'UFO',
-    stats?.ufo
-      ? 'Saucer over the middle of the ocean. Underside at the tallest tree tops. Deep water, no house.'
-      : oceanOn
-        ? 'Looking for an ocean basin. If the planet is all land, the saucer stays off.'
-        : 'Ocean is off, so the saucer stays hidden.',
-    stats?.ufo ? 'ok' : stats?.ufo === false ? 'skip' : oceanOn ? 'wait' : 'skip',
-  )
-
-  add(
-    'Walker',
+    'Companion',
     stats?.agent
       ? `On the mesh · ${stats.agent.place ?? stats.agent.zone} · Δ ${stats.agent.delta >= 0 ? '+' : ''}${stats.agent.delta.toFixed(2)}.`
       : params.planetAgent === false
-        ? 'Robot is off.'
-        : 'Robot still loading, or waiting for a house to sit beside.',
+        ? 'Companion is off.'
+        : 'Companion still loading, or waiting for a house to sit beside.',
     stats?.agent ? 'ok' : params.planetAgent === false ? 'skip' : 'wait',
   )
 

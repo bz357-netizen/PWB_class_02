@@ -140,7 +140,7 @@ export const PARAM_HELP = {
     'How many towns to place on land. Roads link every town to its neighbors and add a few loops. Roads never cross water, so islands stay separate.',
   planetRoadWidth: 'Width of the asphalt in world units. The paved curb adds a little on each side.',
   planetHouses:
-    'How tightly houses cluster around each town and line the roads. A house only plants if its whole footprint is dry land, so nothing stands in the lake. Walls block the robot. 0 removes them.',
+    'How tightly houses cluster around each town and line the roads. The terrain picks the model: land cottages on gentle dry ground, mountain cabins on high stable ground, and water houses on stilts in shallow water near a shore. A house is only placed if its whole footprint fits, so nothing floats or sinks. Walls block the robot. 0 removes them.',
   planetLamps: 'Street lamp spacing. They alternate sides of the road. 0 removes them.',
   planetTrees:
     'How many trees grow on land away from the roads and houses. Trunks are solid: the robot stops if it walks into one.',

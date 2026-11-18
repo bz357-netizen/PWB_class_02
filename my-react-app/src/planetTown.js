@@ -2,14 +2,51 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { PLANET_RADIUS, seaRadius } from './planet.js'
 import { groundRadius, isWater, slideOnPlanet } from './planetWalker.js'
+import { HOUSE_KINDS, loadHouseModels } from './houseModels.js'
+import {
+  HOUSE_RULES,
+  fallDirection,
+  fitHouse,
+  heightAboveSea,
+  mountainElevation,
+  shoreDirection,
+} from './planetHouses.js'
 
 export const MAX_CARS = 12
+export const MAX_ROAD_POINTS = 12
+
+/** Unit directions. Empty means the seeded towns still place the roads. */
+export function roadPointsFrom(value) {
+  if (!Array.isArray(value)) return []
+  const out = []
+  for (const item of value) {
+    const x = Number(item?.x)
+    const y = Number(item?.y)
+    const z = Number(item?.z)
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue
+    const len = Math.hypot(x, y, z)
+    if (len < 1e-6) continue
+    out.push({ x: x / len, y: y / len, z: z / len })
+    if (out.length >= MAX_ROAD_POINTS) break
+  }
+  return out
+}
+
+/** -1 bows left, 1 bows right, null keeps the seeded bend. */
+export function roadBendFrom(value) {
+  if (value == null || value === 'auto') return null
+  const n = Number(value)
+  if (!Number.isFinite(n)) return null
+  return Math.max(-1, Math.min(1, n))
+}
 
 export function createTownParams() {
   return {
     planetRoads: true,
     planetTowns: 9,
     planetRoadWidth: 0.4,
+    planetRoadBend: null,
+    planetRoadPoints: [],
     planetHouses: 0.6,
     planetLamps: 0.6,
     planetTrees: 0.5,
@@ -31,6 +68,12 @@ export function townFingerprint(params) {
     params.planetTownSeed,
     params.planetSeaLevel,
     params.planetOcean !== false,
+    params.planetRelief,
+    params.planetWaveHeight,
+    roadBendFrom(params.planetRoadBend) ?? 'auto',
+    roadPointsFrom(params.planetRoadPoints)
+      .map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)}`)
+      .join(';'),
   ].join('|')
 }
 
@@ -78,13 +121,26 @@ export const SHORE_CLEAR = 0.12
 /** Local Y of the taller canopy blob (icosahedron 0.32 at y 1.45). */
 export const TREE_CANOPY_TOP = 1.77
 export const TREE_SCALE_MAX = 1.25
-const HOUSE_SINK = 0.03
 const TREE_SINK = 0.03
 const HOUSE_HALF_X = 0.525
 const HOUSE_HALF_Z = 0.475
-const siteProbe = new THREE.Vector3()
-const siteSide = new THREE.Vector3()
 const placeOffset = new THREE.Vector3()
+
+/**
+ * Stand-in used only while the GLB houses load, or if the land cottage fails to load. It matches
+ * the plain box houses this town drew before, so nothing is ever left without a house. Once the
+ * real models are in, no old house is drawn.
+ */
+const LEGACY_FOOT = { x0: -HOUSE_HALF_X, x1: HOUSE_HALF_X, z0: -HOUSE_HALF_Z, z1: HOUSE_HALF_Z }
+const LEGACY_MODEL = {
+  kind: 'land',
+  legacy: true,
+  foot: LEGACY_FOOT,
+  collision: LEGACY_FOOT,
+  contacts: [{ ...LEGACY_FOOT, y: 0 }],
+  bodyBottom: 0.15,
+  height: 1.45,
+}
 
 function gapToBox(dir, box) {
   if (!box?.dir || dir.dot(box.dir) < Math.cos(2.6 / PLANET_RADIUS)) return Infinity
@@ -100,30 +156,57 @@ function aboveShore(dir, params, surface, extra = 0) {
   return groundRadius(dir, params, surface) >= seaRadius(params) + SHORE_CLEAR + extra
 }
 
-function houseFootprintClear(dir, forward, scale, params, surface) {
-  if (!aboveShore(dir, params, surface)) return false
-  siteSide.crossVectors(dir, forward).normalize()
-  const hx = (HOUSE_HALF_X * scale + 0.2) / PLANET_RADIUS
-  const hz = (HOUSE_HALF_Z * scale + 0.2) / PLANET_RADIUS
-  const corners = [
-    [1, 1],
-    [1, -1],
-    [-1, 1],
-    [-1, -1],
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ]
-  for (const [sx, sz] of corners) {
-    siteProbe
-      .copy(dir)
-      .addScaledVector(siteSide, sx * hx)
-      .addScaledVector(forward, sz * hz)
-      .normalize()
-    if (!aboveShore(siteProbe, params, surface)) return false
+/**
+ * An oriented box on the tangent plane around a model-space rectangle. `dir` is the building
+ * origin, `forward` its entrance heading. The box centre is the rectangle's centre, which for
+ * the GLB houses is not the origin.
+ */
+function boxAround(dir, forward, rect, scale, pad) {
+  const side = new THREE.Vector3().crossVectors(dir, forward).normalize()
+  const cx = ((rect.x0 + rect.x1) / 2) * scale
+  const cz = ((rect.z0 + rect.z1) / 2) * scale
+  const center = dir
+    .clone()
+    .addScaledVector(side, cx / PLANET_RADIUS)
+    .addScaledVector(forward, cz / PLANET_RADIUS)
+    .normalize()
+  const fwd = forward.clone().addScaledVector(center, -forward.dot(center)).normalize()
+  const sd = new THREE.Vector3().crossVectors(center, fwd).normalize()
+  return {
+    dir: center,
+    forward: fwd,
+    side: sd,
+    halfX: ((rect.x1 - rect.x0) / 2) * scale + pad,
+    halfZ: ((rect.z1 - rect.z0) / 2) * scale + pad,
   }
-  return true
+}
+
+const gapOffset = new THREE.Vector3()
+
+/** Largest separating-axis distance between two oriented boxes. Negative means they overlap. */
+function boxGap(a, b) {
+  if (a.dir.dot(b.dir) < Math.cos(8 / PLANET_RADIUS)) return Infinity
+  gapOffset.copy(b.dir).addScaledVector(a.dir, -b.dir.dot(a.dir))
+  const cx = gapOffset.dot(a.side) * PLANET_RADIUS
+  const cz = gapOffset.dot(a.forward) * PLANET_RADIUS
+  const bsx = b.side.dot(a.side)
+  const bsz = b.side.dot(a.forward)
+  const bfx = b.forward.dot(a.side)
+  const bfz = b.forward.dot(a.forward)
+  let best = -Infinity
+  const test = (ax, az) => {
+    const len = Math.hypot(ax, az) || 1
+    const ux = ax / len
+    const uz = az / len
+    const ra = a.halfX * Math.abs(ux) + a.halfZ * Math.abs(uz)
+    const rb = b.halfX * Math.abs(ux * bsx + uz * bsz) + b.halfZ * Math.abs(ux * bfx + uz * bfz)
+    best = Math.max(best, Math.abs(cx * ux + cz * uz) - ra - rb)
+  }
+  test(1, 0)
+  test(0, 1)
+  test(bsx, bsz)
+  test(bfx, bfz)
+  return best
 }
 
 function vertexColored(geometry, color) {
@@ -224,6 +307,100 @@ export function createPlanetTown({ gradientMap, makeInk }) {
   }
   kinds.trunks.mesh.material.color.set('#8a6a4f')
 
+  // --- GLB houses --------------------------------------------------------------------------
+  // Each GLB is loaded once (module-level cache in houseModels.js). Every mesh part of a model
+  // becomes one InstancedMesh that shares the model's own geometry and materials, so any number
+  // of houses costs a few draw calls and no extra GPU memory. This town only owns the ink
+  // material, the instanced meshes and the invisible pick proxies; the shared geometry and
+  // materials belong to the cache and are never disposed here.
+  const houseInk = makeInk()
+  houseInk.userData.thickness.value = INK_WIDTH
+  owned.push(houseInk)
+  const proxyMaterial = new THREE.MeshBasicMaterial({ visible: false })
+  owned.push(proxyMaterial)
+  const ownedGeometries = []
+  const modelKinds = {}
+  let houseModels = {}
+  let modelStatus = 'loading'
+  let modelFailed = []
+  let disposed = false
+  let housesVisible = true
+  const legacyIds = []
+  let onModelsReady = () => {}
+
+  const attachModels = ({ models, failed }) => {
+    if (disposed) return
+    for (const kind of HOUSE_KINDS) {
+      const model = models[kind]
+      if (!model) continue
+      const parts = model.parts.map((part) => {
+        const mesh = new THREE.InstancedMesh(part.geometry, part.material, MAX_HOUSES)
+        const ink = new THREE.InstancedMesh(part.geometry, houseInk, MAX_HOUSES)
+        ink.instanceMatrix = mesh.instanceMatrix
+        for (const m of [mesh, ink]) {
+          m.count = 0
+          m.frustumCulled = false
+          root.add(m)
+        }
+        mesh.visible = housesVisible
+        ink.visible = housesVisible
+        return { mesh, ink, matrix: part.matrix }
+      })
+      const size = model.bounds.getSize(new THREE.Vector3())
+      const center = model.bounds.getCenter(new THREE.Vector3())
+      const proxyGeometry = new THREE.BoxGeometry(size.x, size.y, size.z)
+      proxyGeometry.translate(center.x, center.y, center.z)
+      const proxy = new THREE.InstancedMesh(proxyGeometry, proxyMaterial, MAX_HOUSES)
+      proxy.count = 0
+      proxy.visible = false
+      proxy.frustumCulled = false
+      root.add(proxy)
+      ownedGeometries.push(proxyGeometry)
+      modelKinds[kind] = { model, parts, proxy, ids: [], n: 0 }
+    }
+    houseModels = models
+    modelFailed = failed
+    const loaded = Object.keys(models).length
+    modelStatus = loaded === 0 ? 'failed' : failed.length ? 'partial' : 'ready'
+    onModelsReady(modelStatus)
+  }
+  loadHouseModels()
+    .then(attachModels)
+    .catch((error) => {
+      console.error('[houses] model loading crashed', error)
+      modelFailed = HOUSE_KINDS.map((kind) => ({ kind, url: '', error }))
+      modelStatus = 'failed'
+      onModelsReady(modelStatus)
+    })
+
+  const modelMatrix = new THREE.Matrix4()
+  const partMatrix = new THREE.Matrix4()
+  const writeModel = (entry, dir, forward, scale, radius) => {
+    sideVec.crossVectors(dir, forward).normalize()
+    basis.makeBasis(sideVec, dir, forward)
+    quat.setFromRotationMatrix(basis)
+    posVec.copy(dir).multiplyScalar(radius)
+    scaleVec.setScalar(scale)
+    modelMatrix.compose(posVec, quat, scaleVec)
+    const index = entry.n++
+    for (const part of entry.parts) {
+      partMatrix.multiplyMatrices(modelMatrix, part.matrix)
+      part.mesh.setMatrixAt(index, partMatrix)
+    }
+    entry.proxy.setMatrixAt(index, modelMatrix)
+    return index
+  }
+
+  const finishModel = (entry) => {
+    for (const part of entry.parts) {
+      part.mesh.count = entry.n
+      part.ink.count = entry.n
+      part.mesh.instanceMatrix.needsUpdate = true
+    }
+    entry.proxy.count = entry.n
+    entry.proxy.instanceMatrix.needsUpdate = true
+  }
+
   const matrix = new THREE.Matrix4()
   const basis = new THREE.Matrix4()
   const quat = new THREE.Quaternion()
@@ -268,6 +445,11 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     towns: 0,
     roads: 0,
     houses: 0,
+    landHouses: 0,
+    waterHouses: 0,
+    mountainHouses: 0,
+    modelStatus: 'loading',
+    modelMissing: [],
     lamps: 0,
     trees: 0,
     tried: 0,
@@ -363,9 +545,17 @@ export function createPlanetTown({ gradientMap, makeInk }) {
   }
   clearMask()
 
+  /** Pins the user dropped, and a direction arrow for each road that got painted. */
+  const roadLayout = { points: [], arrows: [], missed: 0 }
+
   /** Lays out the whole town for the current terrain. `surface` gives ground radius along a direction. */
   const build = (params, surface) => {
     for (const kind of Object.values(kinds)) kind.n = 0
+    for (const entry of Object.values(modelKinds)) {
+      entry.n = 0
+      entry.ids.length = 0
+    }
+    legacyIds.length = 0
     edges = []
     adjacency = []
     roadPoints = []
@@ -379,6 +569,11 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     counts.towns = 0
     counts.roads = 0
     counts.houses = 0
+    counts.landHouses = 0
+    counts.waterHouses = 0
+    counts.mountainHouses = 0
+    counts.modelStatus = modelStatus
+    counts.modelMissing = modelFailed.map((item) => item.kind)
     counts.lamps = 0
     counts.trees = 0
     counts.tried = 0
@@ -388,9 +583,14 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     network.nodes = new Float32Array(0)
     network.unused = new Float32Array(0)
 
+    roadLayout.points = []
+    roadLayout.arrows = []
+    roadLayout.missed = 0
+
     if (params.planetRoads === false) {
       clearMask()
       for (const kind of Object.values(kinds)) finish(kind)
+      for (const entry of Object.values(modelKinds)) finishModel(entry)
       return
     }
 
@@ -413,23 +613,37 @@ export function createPlanetTown({ gradientMap, makeInk }) {
 
     const buildPath = (a, b) => {
       const angle = a.angleTo(b)
-      const mid = a.clone().add(b).normalize()
-      const perp = a.clone().cross(b).normalize()
-      const bend = (rng() - 0.5) * 0.5 * angle
-      const ctrl = mid.addScaledVector(perp, bend).normalize()
-      const samples = Math.max(2, Math.ceil((angle * PLANET_RADIUS) / STEP))
-      const pts = []
-      for (let s = 0; s <= samples; s++) {
-        const t = s / samples
-        const p = new THREE.Vector3()
-          .addScaledVector(a, (1 - t) * (1 - t))
-          .addScaledVector(ctrl, 2 * (1 - t) * t)
-          .addScaledVector(b, t * t)
+      if (angle < 0.04) return null
+      const perp = new THREE.Vector3().crossVectors(a, b)
+      if (perp.lengthSq() < 1e-10) return null
+      perp.normalize()
+      const desired = Number.isFinite(roadBendFrom(params.planetRoadBend))
+        ? roadBendFrom(params.planetRoadBend) * 0.55 * angle
+        : (rng() - 0.5) * 0.5 * angle
+      const attempt = (bend) => {
+        const ctrl = a.clone().add(b).normalize().addScaledVector(perp, bend).normalize()
+        const samples = Math.max(2, Math.ceil((angle * PLANET_RADIUS) / STEP))
+        const pts = []
+        for (let s = 0; s <= samples; s++) {
+          const t = s / samples
+          const p = new THREE.Vector3()
+            .addScaledVector(a, (1 - t) * (1 - t))
+            .addScaledVector(ctrl, 2 * (1 - t) * t)
+            .addScaledVector(b, t * t)
+            .normalize()
+          if (isWater(p, params, surface)) return null
+          pts.push(p)
+        }
+        const after = new THREE.Vector3()
+          .addScaledVector(a, 0.42 * 0.42)
+          .addScaledVector(ctrl, 2 * 0.58 * 0.42)
+          .addScaledVector(b, 0.58 * 0.58)
           .normalize()
-        if (isWater(p, params, surface)) return null
-        pts.push(p)
+        const heading = new THREE.Vector3()
+        towardTangent(ctrl, after, heading)
+        return { pts, ctrl, heading }
       }
-      return pts
+      return attempt(desired) || (desired !== 0 ? attempt(desired * 0.45) || attempt(0) : null)
     }
 
     const candidates = []
@@ -441,28 +655,62 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     }
     candidates.sort((x, y) => x.angle - y.angle)
 
-    const addEdge = (i, j, pts) => {
+    const addEdge = (i, j, built) => {
+      const pts = built.pts
       const cum = [0]
       for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + pts[k - 1].distanceTo(pts[k]) * PLANET_RADIUS)
       const radii = pts.map((p) => groundRadius(p, params, surface))
       edges.push({ a: i, b: j, pts, cum, radii, total: cum[cum.length - 1] })
       nodes[i].used = true
       nodes[j].used = true
+      if (roadLayout.arrows.length < 24) {
+        roadLayout.arrows.push({ at: built.ctrl.clone(), heading: built.heading.clone() })
+      }
     }
 
     const extra = []
     for (const c of candidates) {
       const joined = find(c.i) === find(c.j)
       if (joined && (c.angle > 0.6 || rng() > 0.2)) continue
-      const pts = buildPath(nodes[c.i].dir, nodes[c.j].dir)
-      if (!pts) continue
-      if (joined) extra.push([c.i, c.j, pts])
+      const built = buildPath(nodes[c.i].dir, nodes[c.j].dir)
+      if (!built) continue
+      if (joined) extra.push([c.i, c.j, built])
       else {
         parent[find(c.i)] = find(c.j)
-        addEdge(c.i, c.j, pts)
+        addEdge(c.i, c.j, built)
       }
     }
-    for (const [i, j, pts] of extra) addEdge(i, j, pts)
+    for (const [i, j, built] of extra) addEdge(i, j, built)
+
+    const authored = []
+    for (const point of roadPointsFrom(params.planetRoadPoints)) {
+      const dir = new THREE.Vector3(point.x, point.y, point.z)
+      roadLayout.points.push(dir.clone())
+      if (!aboveShore(dir, params, surface)) {
+        roadLayout.missed += 1
+        authored.push(null)
+        continue
+      }
+      if (authored.some((have) => have && have.angleTo(dir) < 0.05)) continue
+      authored.push(dir)
+    }
+    const nodeFor = (dir) => {
+      const found = nodes.findIndex((node) => node.dir.angleTo(dir) < 0.02)
+      if (found >= 0) return found
+      nodes.push({ dir: dir.clone(), used: false })
+      return nodes.length - 1
+    }
+    for (let i = 1; i < authored.length; i++) {
+      const from = authored[i - 1]
+      const to = authored[i]
+      if (!from || !to) continue
+      const built = buildPath(from, to)
+      if (!built) {
+        roadLayout.missed += 1
+        continue
+      }
+      addEdge(nodeFor(from), nodeFor(to), built)
+    }
 
     adjacency = nodes.map(() => [])
     edges.forEach((edge, index) => {
@@ -517,57 +765,124 @@ export function createPlanetTown({ gradientMap, makeInk }) {
       }
     }
 
-    const houses = []
+    // --- Houses -----------------------------------------------------------------------------
+    // Every kind of house goes through the same `place` pipeline: pick the model from the
+    // terrain, fit it to the ground, then reject it if it crowds a neighbour or a road. Land and
+    // mountain candidates come from the road network (so doors face roads). Extra mountain and
+    // water candidates are scattered from their own seeded streams so the old land-only
+    // candidate list does not limit them, and so one stream never shifts another.
+    const seed = Math.round(params.planetTownSeed ?? 1)
+    const mountainRng = mulberry(seed * 6151 + 977)
+    const waterRng = mulberry(seed * 4409 + 131)
+    const footprints = []
     const houseAmount = params.planetHouses ?? 0.6
+    const roadEdge = width / 2 + HOUSE_RULES.roadMargin
+    const junctionEdge = width * HOUSE_RULES.junctionReach + 0.1
+    const junctions = nodes.filter((node) => node.used).map((node) => node.dir)
+    const mountainMin = mountainElevation(params)
+    const modelFor = (kind) => (kind === 'land' ? houseModels.land ?? LEGACY_MODEL : houseModels[kind] ?? null)
+    const kindCount = { land: 0, water: 0, mountain: 0 }
+    const entranceProbe = new THREE.Vector3()
+
     const markRefuse = (dir, reason) => {
       counts.refused += 1
       if (sites.refused.length >= 280) return
       const r = groundRadius(dir, params, surface)
       sites.refused.push({ x: dir.x * r, y: dir.y * r, z: dir.z * r, reason })
     }
+
+    /** Fits, vets and commits one house. Returns a refusal reason, or null once it is placed. */
+    const place = (kind, dir, heading, rand) => {
+      const model = modelFor(kind)
+      if (!model) return 'missing'
+      const [lo, hi] = HOUSE_RULES.scale[kind]
+      const scale = THREE.MathUtils.lerp(lo, hi, rand())
+      const fit = fitHouse(model, kind, dir, heading, scale, params, surface)
+      if (!fit.ok) return fit.reason
+
+      const footprint = boxAround(dir, heading, model.foot, scale, 0)
+      for (const other of footprints) {
+        if (boxGap(footprint, other) < HOUSE_RULES.spacing) return 'crowd'
+      }
+      for (const p of roadPoints) {
+        if (gapToBox(p, footprint) < roadEdge) return 'road'
+      }
+      for (const j of junctions) {
+        if (gapToBox(j, footprint) < junctionEdge) return 'road'
+      }
+
+      // The door stands in front of the body. Only a dry, walkable doorstep counts as reachable.
+      const collision = boxAround(dir, heading, model.collision, scale, 0.04)
+      const doorZ = model.collision.z1 * scale + 0.45
+      entranceProbe
+        .copy(dir)
+        .addScaledVector(heading, doorZ / PLANET_RADIUS)
+        .normalize()
+      const doorGround = groundRadius(entranceProbe, params, surface)
+      const reachable = kind !== 'water' && doorGround >= seaRadius(params) + SHORE_CLEAR * 0.5
+
+      const globalIndex = walls.length
+      let entry = null
+      if (!model.legacy) {
+        entry = modelKinds[kind]
+        if (!entry || entry.n >= MAX_HOUSES) return 'full'
+        writeModel(entry, dir, heading, scale, fit.radius)
+        entry.ids.push(globalIndex)
+      } else {
+        if (kinds.walls.n >= MAX_HOUSES) return 'full'
+        const wall = WALL_COLORS[Math.floor(rand() * WALL_COLORS.length)]
+        const roofColor = ROOF_COLORS[Math.floor(rand() * ROOF_COLORS.length)]
+        push(kinds.walls, dir, heading, scale, fit.radius, wall)
+        push(kinds.roofs, dir, heading, scale, fit.radius, roofColor)
+        push(kinds.doors, dir, heading, scale, fit.radius)
+        legacyIds.push(globalIndex)
+      }
+
+      footprints.push(footprint)
+      kindCount[kind] += 1
+      sites.houses.push(dir.clone().multiplyScalar(fit.radius))
+      walls.push({
+        ...collision,
+        kind,
+        model: model.legacy ? 'legacy' : kind,
+        reachable,
+        /**
+         * Covered shelter for rain and night rest. Only dry, walkable doorsteps count —
+         * water houses are never shelters for ground robots.
+         */
+        shelter: reachable === true && kind !== 'water',
+        /** The doorstep: where a walker enters, and where a resting or sheltering spot may be. */
+        entrance: reachable ? entranceProbe.clone() : null,
+        dirOrigin: dir.clone(),
+        headingOrigin: heading.clone(),
+        originRadius: fit.radius,
+        underside: fit.underside ?? null,
+        scale,
+      })
+      return null
+    }
+
     const tryHouse = (dir) => {
       counts.tried += 1
-      if (!clearOfRoads(dir, width / 2 + 0.7)) {
-        markRefuse(dir, 'road')
-        return
-      }
-      if (houses.some((h) => h.angleTo(dir) * PLANET_RADIUS < 1.45)) {
-        markRefuse(dir, 'crowd')
-        return
-      }
       const road = nearestRoad(dir)
-      if (!road || road.angleTo(dir) * PLANET_RADIUS > width / 2 + 2.2) {
+      if (!road || road.angleTo(dir) * PLANET_RADIUS > width / 2 + 2.8) {
         markRefuse(dir, 'far')
         return
       }
+      // Terrain decides the building: high ground that is not just a bump is a mountain.
+      const elevation = heightAboveSea(dir, params, surface)
+      let kind = 'land'
+      if (elevation >= mountainMin && houseModels.mountain) kind = 'mountain'
       towardTangent(dir, road, forward)
-      const scale = 0.9 + rng() * 0.28
-      if (!houseFootprintClear(dir, forward, scale, params, surface)) {
-        markRefuse(dir, 'water')
-        return
-      }
-      const r = groundRadius(dir, params, surface) - HOUSE_SINK
-      const wall = WALL_COLORS[Math.floor(rng() * WALL_COLORS.length)]
-      const roofColor = ROOF_COLORS[Math.floor(rng() * ROOF_COLORS.length)]
-      if (push(kinds.walls, dir, forward, scale, r, wall) < 0) return
-      push(kinds.roofs, dir, forward, scale, r, roofColor)
-      push(kinds.doors, dir, forward, scale, r)
-      sites.houses.push(dir.clone().multiplyScalar(r))
-      houses.push(dir.clone())
-      sideVec.crossVectors(dir, forward).normalize()
-      walls.push({
-        dir: dir.clone(),
-        forward: forward.clone(),
-        side: sideVec.clone(),
-        halfX: 0.525 * scale + 0.05,
-        halfZ: 0.475 * scale + 0.05,
-      })
+      const reason = place(kind, dir, forward, rng)
+      if (reason) markRefuse(dir, reason)
     }
+
     if (houseAmount > 0) {
       for (const node of nodes) {
         if (!node.used) continue
         const count = Math.round(THREE.MathUtils.lerp(1, 7, houseAmount))
-        for (let h = 0; h < count * 8 && houses.length < MAX_HOUSES; h++) {
+        for (let h = 0; h < count * 8 && footprints.length < MAX_HOUSES; h++) {
           const angle = rng() * Math.PI * 2
           const dist = (width + 1.2 + rng() * 2.2) / PLANET_RADIUS
           towardTangent(node.dir, randomDir(rng, spot), forward).applyAxisAngle(node.dir, angle)
@@ -584,6 +899,32 @@ export function createPlanetTown({ gradientMap, makeInk }) {
           tryHouse(spot.copy(p).addScaledVector(right, (side * (width / 2 + 0.95)) / PLANET_RADIUS).normalize())
         }
       }
+
+      // Extra mountain cabins on high, stable ground that no road candidate reached. Doors
+      // face the nearest road when one is close, otherwise downhill.
+      if (houseModels.mountain) {
+        const want = Math.max(1, Math.round(HOUSE_RULES.count.mountain * houseAmount))
+        for (let tries = 0; tries < 2400 && kindCount.mountain < want && footprints.length < MAX_HOUSES; tries++) {
+          randomDir(mountainRng, spot)
+          if (heightAboveSea(spot, params, surface) < mountainMin) continue
+          const road = nearestRoad(spot)
+          if (road && road.angleTo(spot) * PLANET_RADIUS < 4) towardTangent(spot, road, forward)
+          else fallDirection(spot, params, surface, forward)
+          place('mountain', spot, forward, mountainRng)
+        }
+      }
+
+      // Stilt houses in shallow water near a shore. The door faces the shore.
+      if (houseModels.water) {
+        const want = Math.max(1, Math.round(HOUSE_RULES.count.water * houseAmount))
+        const sea = seaRadius(params)
+        for (let tries = 0; tries < 3600 && kindCount.water < want && footprints.length < MAX_HOUSES; tries++) {
+          randomDir(waterRng, spot)
+          if (groundRadius(spot, params, surface) > sea - HOUSE_RULES.water.minSupportDepth) continue
+          if (shoreDirection(spot, params, surface, forward, HOUSE_RULES.water.maxShoreDistance) === Infinity) continue
+          place('water', spot, forward, waterRng)
+        }
+      }
     }
 
     const treeCount = Math.round((params.planetTrees ?? 0.5) * MAX_TREES)
@@ -591,7 +932,7 @@ export function createPlanetTown({ gradientMap, makeInk }) {
       randomDir(rng, spot)
       if (!aboveShore(spot, params, surface)) continue
       if (!clearOfRoads(spot, width / 2 + 0.45)) continue
-      if (houses.some((h) => h.angleTo(spot) * PLANET_RADIUS < 1.05)) continue
+      if (footprints.some((f) => gapToBox(spot, f) < 0.55)) continue
       towardTangent(spot, randomDir(rng, posVec), forward)
       const scale = 0.85 + rng() * 0.4
       const r = groundRadius(spot, params, surface) - TREE_SINK
@@ -604,7 +945,11 @@ export function createPlanetTown({ gradientMap, makeInk }) {
 
     counts.towns = nodes.filter((node) => node.used).length
     counts.roads = edges.length
-    counts.houses = kinds.walls.n
+    counts.houses = walls.length
+    counts.placeholderHouses = kinds.walls.n
+    counts.landHouses = kindCount.land
+    counts.waterHouses = kindCount.water
+    counts.mountainHouses = kindCount.mountain
     counts.lamps = kinds.lamps.n
     counts.trees = kinds.trunks.n
     counts.unusedTowns = nodes.filter((node) => !node.used).length
@@ -622,6 +967,7 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     network.unused = new Float32Array(nodes.filter((node) => !node.used).flatMap((node) => lift(node.dir)))
 
     for (const kind of Object.values(kinds)) if (kind !== kinds.cars) finish(kind)
+    for (const entry of Object.values(modelKinds)) finishModel(entry)
   }
 
   const carDir = new THREE.Vector3()
@@ -802,17 +1148,29 @@ export function createPlanetTown({ gradientMap, makeInk }) {
   }
 
   const dispose = () => {
+    disposed = true
     for (const material of owned) material.dispose()
     for (const geometry of Object.values(geometries)) geometry.dispose()
+    for (const geometry of ownedGeometries) geometry.dispose()
     for (const kind of Object.values(kinds)) {
       kind.mesh.dispose()
       kind.ink.dispose()
+    }
+    // Only the instance buffers are ours. The GLB geometry and materials are shared through the
+    // module cache with every other town, so they stay alive.
+    for (const entry of Object.values(modelKinds)) {
+      for (const part of entry.parts) {
+        part.mesh.dispose()
+        part.ink.dispose()
+      }
+      entry.proxy.dispose()
     }
     roadTexture.dispose()
   }
 
   const inspectMeshes = () =>
     [
+      ...Object.values(modelKinds).map((entry) => entry.proxy),
       kinds.walls.mesh,
       kinds.walls.ink,
       kinds.roofs.mesh,
@@ -831,6 +1189,11 @@ export function createPlanetTown({ gradientMap, makeInk }) {
 
   const identifyPick = (object, instanceId) => {
     const index = instanceId ?? 0
+    for (const entry of Object.values(modelKinds)) {
+      if (object === entry.proxy) {
+        return { type: 'house', index: entry.ids[index] ?? index, instance: index, mesh: entry.proxy }
+      }
+    }
     if (
       object === kinds.walls.mesh ||
       object === kinds.walls.ink ||
@@ -839,7 +1202,7 @@ export function createPlanetTown({ gradientMap, makeInk }) {
       object === kinds.doors.mesh ||
       object === kinds.doors.ink
     ) {
-      return { type: 'house', index, mesh: kinds.walls.mesh }
+      return { type: 'house', index: legacyIds[index] ?? index, instance: index, mesh: kinds.walls.mesh }
     }
     if (
       object === kinds.trunks.mesh ||
@@ -864,8 +1227,19 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     if (kind.ink) kind.ink.visible = on
   }
 
+  const showModels = (on) => {
+    housesVisible = on
+    for (const entry of Object.values(modelKinds)) {
+      for (const part of entry.parts) {
+        part.mesh.visible = on
+        part.ink.visible = on
+      }
+    }
+  }
+
   const setProcess = (mask) => {
     if (!mask) {
+      showModels(true)
       showKind(kinds.walls, true)
       showKind(kinds.roofs, true)
       showKind(kinds.doors, true)
@@ -876,6 +1250,7 @@ export function createPlanetTown({ gradientMap, makeInk }) {
       root.visible = true
       return
     }
+    showModels(mask.houses === true)
     showKind(kinds.walls, mask.houses === true)
     showKind(kinds.roofs, mask.houses === true)
     showKind(kinds.doors, mask.houses === true)
@@ -901,7 +1276,17 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     inspectMeshes,
     identifyPick,
     setProcess,
+    /** 'loading' | 'ready' | 'partial' | 'failed' for the GLB houses. */
+    modelStatus: () => modelStatus,
+    /** Models that did not load: `{ kind, url, error }`. */
+    modelFailures: () => modelFailed,
+    /** Called once the GLB houses finish loading, so the owner can rebuild the town. */
+    onModelsReady: (callback) => {
+      onModelsReady = callback
+      if (modelStatus !== 'loading') callback(modelStatus)
+    },
     network,
+    roadLayout,
     dispose,
   }
 }

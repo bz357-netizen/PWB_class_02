@@ -6,6 +6,7 @@ export const WEATHER_OPS = [
   { id: 'fog', label: 'Fog' },
   { id: 'rain', label: 'Rain' },
   { id: 'storm', label: 'Storm' },
+  { id: 'snow', label: 'Snow' },
 ]
 
 function lerpColor(a, b, t) {
@@ -88,6 +89,15 @@ export function getDaylight(hour, weather) {
     wetness = 0.9
     shadow = false
     starOpacity = 0.05
+  } else if (weather === 'snow') {
+    sunIntensity *= 0.4
+    ambient += 0.22
+    hemi += 0.12
+    sky.lerp(new THREE.Color(0xe8eef4), 0.55)
+    sunColor.lerp(new THREE.Color(0xeef2f6), 0.5)
+    fogDensity = 0.016
+    shadow = false
+    starOpacity *= 0.35
   }
 
   return {

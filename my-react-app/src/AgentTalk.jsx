@@ -1,18 +1,41 @@
-import { useEffect, useRef, useState } from 'react'
-import { agentGreeting, agentReply, placeLabel, talkChips } from './agentTalk.js'
+﻿import { useEffect, useRef, useState } from 'react'
+import { placeLabel, talkChips } from './agentTalk.js'
+import { NAMES, companionChips, companionGreeting, companionReply, createMemory } from './companionDialogue.js'
+import { hasVisited, markVisited, pushChat, useChatLog } from './companionChat.js'
 
-export default function AgentTalk({ ctx, onEmote, onHide, onLook }) {
-  const hereRef = useRef(ctx)
-  const [log, setLog] = useState(() => [{ from: 'walker', text: agentGreeting(hereRef.current).text }])
+const memory = createMemory()
+
+/** Prefix shown on lines that happened while the companion was out exploring. */
+function lineLabel(line, character) {
+  if (line.from === 'you') return 'You'
+  if (line.from === 'peer') {
+    const peers = (line.peers ?? []).map((id) => NAMES[id] ?? id).join(', ')
+    return `${character?.name ?? 'Companion'} → ${peers}`
+  }
+  if (line.from === 'think') return `${character?.name ?? 'Companion'} · thinking`
+  if (line.from === 'self') return `${character?.name ?? 'Companion'} · aside`
+  return character?.name ?? 'Companion'
+}
+
+export default function AgentTalk({ ctx, onEmote, onHide, onLook, character, companionApiRef }) {
+  const who = character?.id
+  const log = useChatLog(who)
   const [draft, setDraft] = useState('')
   const scroller = useRef(null)
   const greeted = useRef(false)
+  const ctxRef = useRef(ctx)
+  ctxRef.current = ctx
 
+  // Greet once per time the panel opens: a first-meeting line, or a welcome back.
   useEffect(() => {
-    if (greeted.current) return
+    if (greeted.current || !who) return
     greeted.current = true
-    onEmote?.(agentGreeting(hereRef.current).emote)
-  }, [onEmote])
+    const greeting = companionGreeting(who, hasVisited(who), memory)
+    markVisited(who)
+    pushChat(who, { from: 'walker', text: greeting.text })
+    companionApiRef?.current?.say(who, greeting.text)
+    onEmote?.(greeting.emote)
+  }, [who, onEmote, companionApiRef])
 
   useEffect(() => {
     const node = scroller.current
@@ -21,27 +44,34 @@ export default function AgentTalk({ ctx, onEmote, onHide, onLook }) {
 
   const say = (line) => {
     const text = String(line ?? '').trim()
-    if (!text) return
-    const reply = agentReply(text, hereRef.current)
+    if (!text || !who) return
+    // One English dialogue library answers everything, so bubbles and this panel always agree.
+    const reply = companionReply(who, text, ctxRef.current, memory)
     if (!reply) return
-    setLog((current) => [...current.slice(-8), { from: 'you', text }, { from: 'walker', text: reply.text }])
+    pushChat(who, { from: 'you', text })
+    pushChat(who, { from: 'walker', text: reply.text })
     setDraft('')
-    onEmote?.(reply.emote)
+    if (reply.emote) onEmote?.(reply.emote)
+    const api = companionApiRef?.current
+    if (api) {
+      api.say(who, reply.text)
+      if (reply.express) api.express(who, reply.express, 2.6)
+    }
   }
 
-  const here = hereRef.current
-  const chips = talkChips(here)
+  const here = ctx
+  const chips = who ? companionChips(who) : talkChips(here)
 
   return (
-    <aside className="agent-talk panel-frame" aria-label="Talk with the walker">
+    <aside className="agent-talk panel-frame" aria-label="Talk with your companion" data-companion={who}>
       <div className="panel-head">
         <div>
-          <h2>Walker</h2>
-          <p className="agent-talk-where">{placeLabel(here.place)}</p>
+          <h2 style={character?.color ? { color: character.color } : undefined}>{character?.name ?? 'Companion'}</h2>
+          <p className="agent-talk-where">{character ? `${character.role} · ${placeLabel(here.place)}` : placeLabel(here.place)}</p>
         </div>
         <div className="agent-talk-tools">
           {onLook ? (
-            <button type="button" className="agent-talk-look" onClick={onLook} aria-label="Change look">
+            <button type="button" className="agent-talk-look" onClick={onLook} aria-label="Choose companion">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M8.2 5.2 4 7.4V12h3.1v8.2h9.8V12H20V7.4l-4.2-2.2-2.1 2.1h-3.4L8.2 5.2z" />
               </svg>
@@ -52,10 +82,10 @@ export default function AgentTalk({ ctx, onEmote, onHide, onLook }) {
           </button>
         </div>
       </div>
-      <div className="agent-talk-log" ref={scroller}>
-        {log.map((line, index) => (
-          <p key={`${index}-${line.from}`} className={`agent-talk-line is-${line.from}`}>
-            <span>{line.from === 'you' ? 'You' : 'Walker'}</span>
+      <div className="agent-talk-log" ref={scroller} lang="en">
+        {log.map((line) => (
+          <p key={line.id} className={`agent-talk-line is-${line.from}`}>
+            <span>{lineLabel(line, character)}</span>
             {line.text}
           </p>
         ))}
@@ -78,9 +108,13 @@ export default function AgentTalk({ ctx, onEmote, onHide, onLook }) {
           type="text"
           value={draft}
           maxLength={120}
-          placeholder="Say something…"
-          aria-label="Message to the walker"
+          placeholder={character ? `Say something to ${character.name}…` : 'Say something…'}
+          aria-label="Message to your companion"
           onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            // Enter confirms an IME candidate; it must not also send the message.
+            if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault()
+          }}
         />
         <button type="submit">Say</button>
       </form>

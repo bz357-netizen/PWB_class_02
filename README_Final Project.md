@@ -147,3 +147,14 @@ Bone lines on the Planet walker. They belong in Skin. On the planet they sat nex
 ### Code from this session
 
 `worldProcess.js`, `ProcessFilm.jsx`, `debugLayers.js`, `worldReport.js`, plus `PlanetCanvas.jsx` and `planetTown.js`.
+### Chat GPT modelling 
+
+![[Pasted image 20261118113920.png]]
+![[Pasted image 20261118115513.png]]
+![[Pasted image 20261118120648.png]]
+### ENVIRONMENT & INTERACTION
+```
+SKY:
+Update the planet scene so its sky, lighting, and weather match the current real-world time and weather in Manhattan, New York. Implement this locally. Do not deploy or publish.
+
+First inspect the existing sky, lighting, weather, and time controls. Integrate with the current scene and preserve the four robots, their animations, conversations, navigation, and interactions.

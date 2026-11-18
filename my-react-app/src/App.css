@@ -17,6 +17,161 @@
   height: 100%;
 }
 
+/* Companion speech and thought bubbles: DOM over the canvas so the text stays crisp. */
+.cmp-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cmp-bubble {
+  --cmp-ink: var(--ink, #1e2b2b);
+  --cmp-paper: #fffaf0;
+  --cmp-step: 4px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  max-width: 236px;
+  color: var(--cmp-ink);
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 0.22s steps(4, end);
+}
+
+.cmp-shell {
+  padding: 3px;
+  background: var(--cmp-ink);
+  clip-path: polygon(
+    0 var(--cmp-step), var(--cmp-step) var(--cmp-step), var(--cmp-step) 0,
+    calc(100% - var(--cmp-step)) 0, calc(100% - var(--cmp-step)) var(--cmp-step), 100% var(--cmp-step),
+    100% calc(100% - var(--cmp-step)), calc(100% - var(--cmp-step)) calc(100% - var(--cmp-step)),
+    calc(100% - var(--cmp-step)) 100%, var(--cmp-step) 100%, var(--cmp-step) calc(100% - var(--cmp-step)),
+    0 calc(100% - var(--cmp-step))
+  );
+}
+
+.cmp-bubble.is-visible {
+  opacity: 1;
+}
+
+.cmp-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 9px 6px;
+  background: var(--cmp-paper);
+  clip-path: polygon(
+    0 3px, 3px 3px, 3px 0,
+    calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px,
+    100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px),
+    calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px),
+    0 calc(100% - 3px)
+  );
+}
+
+.cmp-name {
+  font-family: var(--font-display);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cmp-accent, var(--accent));
+  line-height: 1;
+}
+
+.cmp-text {
+  font-family: 'IBM Plex Mono', ui-monospace, 'Courier New', monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-rendering: optimizeLegibility;
+}
+
+/* Speech: a stepped pixel tail pointing at the speaker. */
+.cmp-tail {
+  position: absolute;
+  left: var(--cmp-tail-x, 50%);
+  bottom: -9px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: var(--cmp-ink);
+  clip-path: polygon(0 0, 100% 0, 100% 25%, 83% 25%, 83% 58%, 66% 58%, 66% 100%, 34% 100%, 34% 58%, 17% 58%, 17% 25%, 0 25%);
+}
+
+.cmp-tail::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px 3px 3px;
+  background: var(--cmp-paper);
+  clip-path: polygon(0 0, 100% 0, 100% 40%, 66% 40%, 66% 100%, 34% 100%, 34% 40%, 0 40%);
+}
+
+/* Thought: softer, rounder steps, a tinted paper, and a trail of little squares. */
+.cmp-bubble.is-think {
+  --cmp-paper: #eef6f4;
+  --cmp-step: 6px;
+}
+
+.cmp-bubble.is-think .cmp-shell {
+  background: var(--cmp-accent, var(--cmp-ink));
+}
+
+.cmp-bubble.is-think .cmp-body {
+  clip-path: polygon(
+    0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0,
+    calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px,
+    100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px),
+    calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 3px),
+    3px calc(100% - 3px), 3px calc(100% - 6px), 0 calc(100% - 6px)
+  );
+}
+
+.cmp-bubble.is-think .cmp-text {
+  font-style: italic;
+  color: #2c4a49;
+}
+
+.cmp-dot {
+  position: absolute;
+  background: var(--cmp-accent, var(--cmp-ink));
+  box-shadow: inset 0 0 0 2px var(--cmp-paper);
+}
+
+.cmp-dot-0 {
+  left: var(--cmp-tail-x, 50%);
+  bottom: -7px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3px;
+}
+
+.cmp-dot-1 {
+  left: var(--cmp-tail-x, 50%);
+  bottom: -13px;
+  width: 5px;
+  height: 5px;
+  margin-left: -6px;
+}
+
+.cmp-dot-2 {
+  left: var(--cmp-tail-x, 50%);
+  bottom: -18px;
+  width: 3px;
+  height: 3px;
+  margin-left: -8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmp-bubble {
+    transition: none;
+  }
+}
+
 .hud {
   position: absolute;
   inset: 0;
@@ -158,6 +313,10 @@
   text-transform: uppercase;
   color: var(--text-dim);
   text-shadow: 0 0 12px var(--bg-panel-90);
+}
+
+.telemetry[hidden] {
+  display: none;
 }
 
 .telemetry b {
@@ -915,6 +1074,20 @@
 .agent-talk-line.is-walker,
 .agent-talk-line.is-ufo {
   color: var(--text);
+}
+
+/* What the companion said or thought while out exploring: quieter than the direct conversation. */
+.agent-talk-line.is-peer,
+.agent-talk-line.is-self,
+.agent-talk-line.is-think {
+  color: var(--text-dim);
+  font-size: 0.94em;
+  padding-left: 8px;
+  border-left: 2px solid var(--line-dim);
+}
+
+.agent-talk-line.is-think {
+  font-style: italic;
 }
 
 .agent-talk-chips {
@@ -2255,3 +2428,7 @@
   background: #fffdf6;
   color: var(--ink);
 }
+
+.companion-card { display:flex; flex-direction:column; gap:8px; width:100%; text-align:left; padding:14px; margin:8px 0; border:1px solid #535f5b; background:#17201e; color:#e8e4d7; cursor:pointer; }
+.companion-card.is-on { border-color:#e6cf83; background:#29342e; }
+.companion-card span { font-size:11px; line-height:1.6; }

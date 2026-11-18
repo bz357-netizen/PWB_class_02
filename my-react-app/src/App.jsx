@@ -16,6 +16,7 @@ import {
 import { getParamHelp } from './paramHelp.js'
 import ParamTooltip from './ParamTooltip.jsx'
 import { WEATHER_OPS } from './daylight.js'
+import { manhattanEnv } from './manhattanEnv.js'
 import { EVENT_SIMS, formatEventTime } from './eventSim.js'
 import { CLIMATES, COUNTRIES } from './livingSim.js'
 import {
@@ -45,13 +46,12 @@ import {
 import { worldBuildReport } from './worldReport.js'
 import { DEBUG_GROUPS, debugChallenges, debugNow } from './debugLayers.js'
 import {
+  AGENT_DESIGNS,
+  agentDesign,
   AGENT_EMOTES,
   AGENT_EXPRESSIONS,
   AGENT_MODES,
   FOLLOW_MODES,
-  LOOK_SLOTS,
-  LOOK_SWATCHES,
-  cycleAgentLook,
   createAgentParams,
 } from './planetAgent.js'
 import { MAX_CARS, createTownParams } from './planetTown.js'
@@ -79,6 +79,7 @@ const ShaderCanvas = lazy(() => import('./ShaderCanvas.jsx'))
 const DeconstructCanvas = lazy(() => import('./DeconstructCanvas.jsx'))
 const PlanetCanvas = lazy(() => import('./PlanetCanvas.jsx'))
 const SkinCanvas = lazy(() => import('./SkinCanvas.jsx'))
+const RobotsShowcase = lazy(() => import('./RobotsShowcase.jsx'))
 
 const PLANE_RESOLUTIONS = [95, 300, 500, 1000]
 const VOXEL_RESOLUTIONS = [24, 32, 48, 64]
@@ -92,6 +93,7 @@ const VIEWS = [
   { id: 'voxel', label: 'Voxel' },
   { id: 'csg', label: 'CSG' },
   { id: 'break', label: 'Break' },
+  { id: 'robots', label: 'Robots' },
 ]
 
 function viewFromHash(hash = '') {
@@ -125,6 +127,8 @@ const initialParams = {
   fieldResolution: 18,
   timeOfDay: 12,
   weather: 'clear',
+  manhattanMode: 'live',
+  manhattanWindy: false,
   simEvent: 'none',
   simPlaying: false,
   simTime: 0,
@@ -475,7 +479,7 @@ function PlanetControls({ params, stats, onChange }) {
     <>
       <PanelSection
         title="Planet"
-        note="The same noise stack becomes height on this ball. Stepped only changes the color bands. The ground stays a smooth hill. Houses and trees plant on dry land."
+        note="The same noise stack becomes height on this ball. Stepped only changes the color bands. The ground stays a smooth hill. Land cottages, water houses and mountain cabins are chosen from the real terrain."
       >
         <p className="panel-note">Mapping</p>
         <div className="btn-row">
@@ -792,7 +796,7 @@ function PlanetControls({ params, stats, onChange }) {
 
       <PanelSection
         title="Agent"
-        note="The robot from the three.js skinning and morph example. Click it to talk. House walls, tree trunks, and cars are solid. If one is in the way, it turns and takes another path."
+        note="Scout, Nova, Atlas and Ember all roam the planet at once, each with its own pace and personality. Click any of them to talk or inspect it. The one selected here is the one the camera, state, emotes and expressions follow. House walls, tree trunks, and cars are solid."
       >
         <OnOff
           value={params.planetAgent !== false}
@@ -800,6 +804,21 @@ function PlanetControls({ params, stats, onChange }) {
           on="Show"
           off="Hide"
         />
+        <p className="panel-note">Selected companion</p>
+        <div className="btn-row companion-choices">
+          {AGENT_DESIGNS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={(params.planetAgentDesign ?? 'scout') === item.id}
+              className={(params.planetAgentDesign ?? 'scout') === item.id ? 'is-on' : ''}
+              onClick={() => onChange('planetAgentDesign')(item.id)}
+            >
+              <span style={{ color: item.color }}>●</span> {item.name}
+            </button>
+          ))}
+        </div>
+        <p className="panel-note">{agentDesign(params.planetAgentDesign).description}</p>
         <p className="panel-note">State</p>
         <div className="btn-row">
           {AGENT_MODES.map((item) => (
@@ -840,6 +859,8 @@ function PlanetControls({ params, stats, onChange }) {
         </div>
         <p className="panel-note">Wander on its own (random stops and emotes)</p>
         <OnOff value={params.planetAgentAuto !== false} onChange={onChange('planetAgentAuto')} />
+        <p className="panel-note">Chatter: companions chat, mutter and think in bubbles</p>
+        <OnOff value={params.planetAgentChatter !== false} onChange={onChange('planetAgentChatter')} />
         <Slider
           label="Size"
           min={0.2}
@@ -858,34 +879,6 @@ function PlanetControls({ params, stats, onChange }) {
           onChange={onChange('planetAgentSpeed')}
           helpKey="planetAgentSpeed"
         />
-        <p className="panel-note">Look (Messenger clothes)</p>
-        {LOOK_SLOTS.map((slot) => {
-          const index = params.planetAgentLook?.[slot.id] ?? 0
-          const swatch = LOOK_SWATCHES[index] ?? LOOK_SWATCHES[0]
-          return (
-            <div key={slot.id} className="look-row">
-              <button
-                type="button"
-                aria-label={`Previous ${slot.label}`}
-                onClick={() => onChange('planetAgentLook')(cycleAgentLook(params.planetAgentLook, slot.id, -1))}
-              >
-                ‹
-              </button>
-              <p>
-                {slot.label}
-                <span style={{ background: swatch.main }} />
-                {swatch.label}
-              </p>
-              <button
-                type="button"
-                aria-label={`Next ${slot.label}`}
-                onClick={() => onChange('planetAgentLook')(cycleAgentLook(params.planetAgentLook, slot.id, 1))}
-              >
-                ›
-              </button>
-            </div>
-          )
-        })}
         <p className="panel-note">Expressions</p>
         {AGENT_EXPRESSIONS.map((item) => (
           <Slider
@@ -902,7 +895,7 @@ function PlanetControls({ params, stats, onChange }) {
 
       <PanelSection
         title="Town"
-        note="Messenger is the look. The rule is ours: houses and trees only stand on dry land. Roads stay out of the water."
+        note="Messenger is the look. The rule is ours: trees and land cottages only stand on dry land, mountain cabins need high stable ground, and water houses stand on stilts in shallow water. Roads stay out of the water."
       >
         <OnOff value={params.planetRoads !== false} onChange={onChange('planetRoads')} />
         <Slider
@@ -984,6 +977,21 @@ function PlanetControls({ params, stats, onChange }) {
       </PanelSection>
     </>
   )
+}
+
+/** One line about the GLB houses: how many of each, and anything missing or unplaceable. */
+function houseModelLine(stats) {
+  const status = stats.modelStatus ?? 'loading'
+  if (status === 'loading') return 'house models loading…'
+  const missing = stats.modelMissing ?? []
+  const counts = `${stats.landHouses ?? 0} land · ${stats.waterHouses ?? 0} water · ${stats.mountainHouses ?? 0} mountain`
+  if (status === 'failed') return 'House models failed to load. Check the console for the file names.'
+  const notes = []
+  if (missing.length) notes.push(`failed to load: ${missing.join(', ')}`)
+  const loaded = (kind) => !missing.includes(kind)
+  if (loaded('water') && (stats.waterHouses ?? 0) === 0) notes.push('no suitable shallow water')
+  if (loaded('mountain') && (stats.mountainHouses ?? 0) === 0) notes.push('no suitable mountain terrain')
+  return notes.length ? `${counts} · ${notes.join(' · ')}` : counts
 }
 
 function formatPct(value) {
@@ -1224,6 +1232,11 @@ function DebugPanel({ params, stats, onChange, onPatch, onHide }) {
             ? `${stats.towns ?? 0} towns · ${stats.roads ?? 0} roads · ${stats.houses ?? 0} houses · ${stats.refused ?? 0} refused · ${stats.trees ?? 0} trees · ${stats.lamps ?? 0} lamps`
             : '…'}
         </p>
+        {stats ? (
+          <p className="debug-line" data-testid="house-models">
+            {houseModelLine(stats)}
+          </p>
+        ) : null}
         <p className="panel-note">Agent</p>
         {stats?.agent ? (
           <p className="debug-line">
@@ -1576,8 +1589,10 @@ function World({ user, onLeaveGuest }) {
   const [lookOpen, setLookOpen] = useState(false)
   const [ufoOpen, setUfoOpen] = useState(false)
   const [inspectOn, setInspectOn] = useState(false)
+  const [manhattan, setManhattan] = useState(() => manhattanEnv.snapshot())
   const debugOpenRef = useRef(false)
   const talkOpenRef = useRef(false)
+  const companionApiRef = useRef(null)
   const ufoOpenRef = useRef(false)
   const inspectOnRef = useRef(false)
   debugOpenRef.current = view === 'planet' && panels.debug
@@ -1598,6 +1613,46 @@ function World({ user, onLeaveGuest }) {
     const onHash = () => setView(viewFromHash(window.location.hash))
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  // Shared Live Manhattan clock / weather. One subscription for the sky and the robots.
+  useEffect(() => {
+    manhattanEnv.start()
+    if (import.meta.env.DEV) {
+      window.__manhattanEnv = manhattanEnv
+      window.__companionApi = companionApiRef
+    }
+    const unsub = manhattanEnv.subscribe((snap) => {
+      setManhattan(snap)
+      // Mirror the shared Manhattan sample into params so the sky and robots stay aligned.
+      // Robots read the same singleton and never fetch weather themselves.
+      const current = paramsRef.current
+      if (
+        current.weather === snap.weather &&
+        Math.abs((current.timeOfDay ?? 0) - snap.hour) < 0.02 &&
+        current.manhattanWindy === snap.windy &&
+        current.manhattanMode === snap.mode
+      ) {
+        return
+      }
+      const next = {
+        ...current,
+        weather: snap.weather,
+        timeOfDay: snap.hour,
+        manhattanWindy: snap.windy,
+        manhattanMode: snap.mode,
+      }
+      paramsRef.current = next
+      setParams(next)
+    })
+    return () => {
+      unsub()
+      manhattanEnv.stop()
+      if (import.meta.env.DEV) {
+        if (window.__manhattanEnv === manhattanEnv) delete window.__manhattanEnv
+        if (window.__companionApi === companionApiRef) delete window.__companionApi
+      }
+    }
   }, [])
 
   useEffect(() => {
@@ -1751,6 +1806,16 @@ function World({ user, onLeaveGuest }) {
   const csgOp = getCsgOp(solid?.op)
   const weatherLabel =
     WEATHER_OPS.find((item) => item.id === params.weather)?.label ?? params.weather
+  const manhattanLabel =
+    manhattan.mode === 'preview'
+      ? 'Preview'
+      : manhattan.status === 'ready'
+        ? 'Live NYC'
+        : manhattan.status === 'stale'
+          ? 'Stale NYC'
+          : manhattan.status === 'unavailable'
+            ? 'NYC offline'
+            : 'NYC…'
   const layerOptions = params.layers.map((item, index) => ({
     id: String(index),
     label: `${index + 1} · ${item.name}`,
@@ -1767,6 +1832,8 @@ function World({ user, onLeaveGuest }) {
       ? 'Skinning'
       : view === 'break'
       ? 'Deconstruction'
+      : view === 'robots'
+      ? 'Robot agent series'
       : view === 'voxel'
       ? 'Voxel terrain'
       : view === 'csg'
@@ -1780,11 +1847,13 @@ function World({ user, onLeaveGuest }) {
         ? 'Process film · Pause, scrub, or Record a 3:30 WebM of this world’s pipeline.'
         : inspectOn
         ? 'Inspect on · Click an entity for transform, state, and components. Space leaves inspect.'
-        : 'Drag to turn · Click the robot to talk. Click the UFO over the ocean. Space inspects. Process plays the build film.'
+        : 'Drag to turn · Click any of the four robots to talk. Click the UFO over the ocean. Space inspects. Process plays the build film.'
       : view === 'skin'
       ? 'Pause, step a frame, or record a tape and scrub it. Lock the seed so the same town rolls again.'
       : view === 'break'
       ? 'Click a column or a limb · Gust and quake load the joints until they snap'
+      : view === 'robots'
+      ? 'Drag to orbit · Scroll to zoom · Click a robot to select it. Sync the crew to move all four together.'
       : view === 'voxel'
       ? 'Drag to orbit · Cubes stack to the noise height'
       : view === 'csg'
@@ -1803,8 +1872,13 @@ function World({ user, onLeaveGuest }) {
             talkOpenRef={talkOpenRef}
             ufoOpenRef={ufoOpenRef}
             inspectOnRef={inspectOnRef}
-            onTalk={(open) => {
+            companionApiRef={companionApiRef}
+            onTalk={(open, who) => {
               if (open) {
+                // Clicking a companion selects it, so the camera, talk panel and controls follow it.
+                if (who && who !== paramsRef.current.planetAgentDesign) {
+                  commit({ ...paramsRef.current, planetAgentDesign: who })
+                }
                 setUfoOpen(false)
                 setLookOpen(false)
                 setTalkOpen(true)
@@ -1837,6 +1911,8 @@ function World({ user, onLeaveGuest }) {
           <SkinCanvas paramsRef={paramsRef} onStats={setSkinStats} />
         ) : view === 'break' ? (
           <DeconstructCanvas paramsRef={paramsRef} onStats={setBreakStats} />
+        ) : view === 'robots' ? (
+          <RobotsShowcase />
         ) : view === 'csg' ? (
           <CsgCanvas paramsRef={paramsRef} onStats={setVolumeStats} />
         ) : view === 'voxel' ? (
@@ -1871,12 +1947,15 @@ function World({ user, onLeaveGuest }) {
           </div>
           <h1>{title}</h1>
           <p className="hint">{hint}</p>
-          <p className="telemetry">
+          <p className="telemetry" hidden={view === 'robots'}>
             <span>
               T <b>{formatClock(params.timeOfDay)}</b>
             </span>
             <span>
               WX <b>{weatherLabel}</b>
+            </span>
+            <span>
+              SKY <b>{manhattanLabel}</b>
             </span>
             <span>
               {view === 'skin'
@@ -1934,6 +2013,8 @@ function World({ user, onLeaveGuest }) {
         />
         </div>
 
+        {view !== 'robots' ? (
+        <>
         {view !== 'break' && view !== 'skin' && panels.noise ? (
           view === 'csg' ? (
             <DensitySlice
@@ -2001,9 +2082,9 @@ function World({ user, onLeaveGuest }) {
 
         {view === 'planet' && lookOpen ? (
           <AgentLook
-            look={params.planetAgentLook}
+            selected={params.planetAgentDesign}
             anchors={planetStats?.agent?.lookAnchors}
-            onChange={bind('planetAgentLook')}
+            onChange={bind('planetAgentDesign')}
             onHide={() => {
               setLookOpen(false)
               setTalkOpen(true)
@@ -2011,9 +2092,19 @@ function World({ user, onLeaveGuest }) {
           />
         ) : view === 'planet' && talkOpen ? (
           <AgentTalk
+            key={params.planetAgentDesign}
+            character={agentDesign(params.planetAgentDesign)}
+            companionApiRef={companionApiRef}
             ctx={{
               weather: params.weather,
               timeOfDay: params.timeOfDay,
+              phase: manhattan.phase,
+              windy: params.manhattanWindy === true || manhattan.windy,
+              isPreview: manhattan.isPreview,
+              uncertain: manhattan.uncertain,
+              liveConfirmed: manhattan.liveConfirmed,
+              sheltering: planetStats?.agentSocial?.agents?.find((a) => a.id === params.planetAgentDesign)?.env === 'sheltering',
+              seekingShelter: planetStats?.agentSocial?.agents?.find((a) => a.id === params.planetAgentDesign)?.env === 'seekShelter',
               zone: planetStats?.agent?.zone,
               stuck: planetStats?.agent?.stuck,
               place: planetStats?.agent?.place,
@@ -2194,25 +2285,124 @@ function World({ user, onLeaveGuest }) {
             title="Daylight"
             note={
               view === 'planet'
-                ? 'The sun stays still while the planet turns. Time of day swings it around, so one side is always night.'
+                ? manhattan.mode === 'live'
+                  ? `Live Manhattan sky (${manhattan.status}). Manual Preview unlocks the sliders for testing.`
+                  : 'Manual Preview: robots and sky follow these test conditions, clearly labelled as a preview.'
                 : 'Time and weather on the terrace'
             }
           >
+          {view === 'planet' ? (
+            <div className="layer-actions">
+              <button
+                type="button"
+                className={manhattan.mode === 'live' ? 'is-on' : ''}
+                onClick={() => {
+                  const snap = manhattanEnv.restoreLive()
+                  setManhattan(snap)
+                  commit({
+                    ...paramsRef.current,
+                    manhattanMode: 'live',
+                    weather: snap.weather,
+                    timeOfDay: snap.hour,
+                    manhattanWindy: snap.windy,
+                  })
+                }}
+              >
+                Live Manhattan
+              </button>
+              <button
+                type="button"
+                className={manhattan.mode === 'preview' ? 'is-on' : ''}
+                onClick={() => {
+                  const snap = manhattanEnv.setMode('preview')
+                  manhattanEnv.setPreview({
+                    weather: params.weather,
+                    hour: params.timeOfDay,
+                    windy: params.manhattanWindy === true,
+                  })
+                  setManhattan(manhattanEnv.snapshot())
+                  commit({ ...paramsRef.current, manhattanMode: 'preview' })
+                  void snap
+                }}
+              >
+                Manual Preview
+              </button>
+            </div>
+          ) : null}
           <Slider
             label="Time of day"
             min={0}
             max={24}
             step={0.05}
             value={params.timeOfDay}
-            onChange={bind('timeOfDay')}
+            onChange={(value) => {
+              if (view === 'planet' && manhattan.mode === 'live') {
+                manhattanEnv.setMode('preview')
+              }
+              manhattanEnv.setPreview({
+                weather: params.weather,
+                hour: value,
+                windy: params.manhattanWindy === true,
+              })
+              setManhattan(manhattanEnv.snapshot())
+              commit({
+                ...paramsRef.current,
+                timeOfDay: value,
+                manhattanMode: view === 'planet' ? 'preview' : params.manhattanMode,
+              })
+            }}
             format={formatClock}
           />
           <Select
             label="Weather"
             value={params.weather}
-            onChange={bind('weather')}
+            onChange={(value) => {
+              if (view === 'planet' && manhattan.mode === 'live') {
+                manhattanEnv.setMode('preview')
+              }
+              manhattanEnv.setPreview({
+                weather: value,
+                hour: params.timeOfDay,
+                windy: params.manhattanWindy === true,
+              })
+              setManhattan(manhattanEnv.snapshot())
+              commit({
+                ...paramsRef.current,
+                weather: value,
+                manhattanMode: view === 'planet' ? 'preview' : params.manhattanMode,
+              })
+            }}
             options={WEATHER_OPS}
           />
+          {view === 'planet' ? (
+            <div className="layer-actions">
+              <button
+                type="button"
+                className={params.manhattanWindy ? 'is-on' : ''}
+                disabled={manhattan.mode === 'live'}
+                onClick={() => {
+                  const windy = !params.manhattanWindy
+                  manhattanEnv.setMode('preview')
+                  manhattanEnv.setPreview({
+                    weather: params.weather,
+                    hour: params.timeOfDay,
+                    windy,
+                  })
+                  setManhattan(manhattanEnv.snapshot())
+                  commit({
+                    ...paramsRef.current,
+                    manhattanWindy: windy,
+                    manhattanMode: 'preview',
+                  })
+                }}
+              >
+                Strong wind {manhattan.mode === 'live' ? '(live)' : params.manhattanWindy ? 'on' : 'off'}
+              </button>
+            </div>
+          ) : null}
+          {view === 'planet' && manhattan.uncertain ? (
+            <p className="panel-note">Live weather is {manhattan.status}. Robots will not invent confirmed Manhattan conditions.</p>
+          ) : null}
           </PanelSection>
 
           {view === 'field' ? (
@@ -2749,6 +2939,8 @@ function World({ user, onLeaveGuest }) {
             Controls
           </button>
         )}
+        </>
+        ) : null}
       </div>
     </div>
   )
