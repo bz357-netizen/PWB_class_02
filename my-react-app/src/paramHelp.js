@@ -8,14 +8,24 @@ export const PARAM_HELP = {
     'The recipe that builds this layer’s height. Analytic types (Perlin, Value, Simplex…) are formulas. Gray–Scott, Erosion, Waves, and Diffusion are simulations that bake a map, then we sample it.',
   'Frequency f':
     'How stretched or tight the pattern is. Low frequency = large rolling hills. High frequency = small, busy detail.',
+  Scale:
+    'How large the landforms are. Lower Scale makes big rolling hills. Higher Scale packs in smaller, busier features. (This is the noise frequency.)',
   'Amplitude A':
     'How tall the hills are. This is the “volume” of the layer. 0 is flat. Higher values raise and lower the grid more.',
+  Height:
+    'How tall this layer’s hills and valleys are. 0 is flat. Higher Height pushes the ground up and down more. (This is amplitude.)',
   Octaves:
     'How many copies of the pattern we stack, each one smaller than the last. More octaves add fine detail. 1 is a simple wave.',
+  Detail:
+    'How many layers of fine texture stack on the big shapes. More Detail = crunchier terrain. (This is octaves.)',
   'Lacunarity L':
     'How quickly each octave gets smaller (higher frequency). 2 means each extra octave is twice as tight as the one before.',
+  'Detail scale':
+    'How quickly the fine detail gets smaller than the big shapes. Higher Detail Scale = tighter wrinkles. (This is lacunarity.)',
   'Persistence P':
     'How strong those extra octaves stay. High persistence = crunchy detail. Low persistence = the first octave (big shapes) wins.',
+  'Detail strength':
+    'How loud the fine detail stays compared with the big hills. High Detail Strength = rough. Low = smooth. (This is persistence.)',
   'Offset ox':
     'Slide the pattern along X. Same as panning a texture. Also used as a seed shift for simulations.',
   'Offset oz':
@@ -134,62 +144,54 @@ export const PARAM_HELP = {
   breakGravity:
     'Pull on every loose piece. It also sets how much weight each joint has to carry. Higher gravity makes spans fail sooner.',
   planetRelief:
-    'How far the noise height pushes the ground out from the center. 0 is a smooth ball. Higher values raise taller mountains and dig deeper basins. Amplitude A on each layer still sets which layer wins.',
-  planetSpin: 'How fast the planet turns under the sun. 0 holds it still.',
+    'How tall mountains and how deep valleys become. Zero is a smooth ball. Higher values make dramatic terrain.',
+  planetSpin: 'How fast the planet turns. Zero keeps it still.',
   planetTowns:
-    'How many towns to place on land. Roads link every town to its neighbors and add a few loops. Roads never cross water, so islands stay separate.',
-  planetRoadWidth: 'Width of the asphalt in world units. The paved curb adds a little on each side.',
+    'How many towns appear on dry land. Roads connect them and never cross the ocean.',
+  planetRoadWidth: 'How wide the roads look.',
   planetHouses:
-    'How tightly houses cluster around each town and line the roads. The terrain picks the model: land cottages on gentle dry ground, mountain cabins on high stable ground, and water houses on stilts in shallow water near a shore. A house is only placed if its whole footprint fits, so nothing floats or sinks. Walls block the robot. 0 removes them.',
-  planetLamps: 'Street lamp spacing. They alternate sides of the road. 0 removes them.',
+    'How many houses fill each town. Cottages sit on gentle land, cabins on high ground, and stilt houses near shallow water. Zero removes houses.',
+  planetLamps: 'How many street lamps line the roads. Zero removes them.',
   planetTrees:
-    'How many trees grow on land away from the roads and houses. Trunks are solid: the robot stops if it walks into one.',
+    'How many trees grow away from roads and houses. Robots walk around the trunks.',
   planetCars:
-    'How many cars drive the roads. At each town they pick a new road at random. A hit from the robot stops a car or knocks it off the asphalt.',
+    'How many cars drive the roads between towns.',
   planetAgentLook:
-    'Messenger clothes: left and right arrows cycle head, body, legs, and feet. Feet is the pair of boots (calves plus soles), so both sides stay a match. Each slot is a toon color, not a new mesh. The factory look is the stock robot.',
-  skinRate:
-    'Clock speed. 1 is real time. Below 1 is slow motion. The mixer still ticks at 1/30 s, so a recorded tape matches what you saw.',
+    'Outfit colors for head, body, legs, and boots. Use the arrows to cycle colors.',
   processRate:
-    'Clock of the process film. 1 is the 3:30 talk. Below 1 is slow motion. Record captures the planet plus the captions as a WebM.',
-  skinClipTime:
-    'Time inside the current clip, like a video playhead. Drag to freeze and jump. This is not the recorded tape — use Scrub for that.',
-  skinScrub:
-    'Replay of captured ticks. Record while it moves, Pause, then drag here to walk cause and effect backwards and forwards.',
-  skinBend:
-    'Extra rotation on the selected joint, in degrees, added on top of the clip. X bends, Y turns, Z rolls. A yellow mark sits on the bone. Reset pose clears every joint.',
+    'Clock of the process film. 1 is normal speed. Below 1 is slow motion.',
   planetAgentSize:
-    'Height of the robot in world units. Default 0.5 is about 5% of the planet radius, so houses and trees stand taller than the person, as on Messenger.',
+    'How tall the robots are compared with houses and trees.',
   planetAgentSpeed:
-    'Walking pace in world units per second. Run multiplies it. House walls and tree trunks stop the capsule. Cars stop or get pushed. Water is entered by standing on the seabed, so the robot wades instead of floating.',
+    'How quickly robots walk. They go around houses, trees, and cars, and can wade in shallow water.',
   planetDetail:
-    'Mesh resolution. On UV rings it is the segment count around the planet and from pole to pole. On Cube it is the cell count along each face. Higher detail shows finer coastlines and ridges but takes longer to rebuild.',
+    'How sharp the ground looks. Higher quality shows finer coasts and ridges, but updates more slowly.',
   planetStop:
-    'Where this color sits on the elevation scale. 0 is the lowest point on the planet, 1 is the highest. Gradient blends between neighbors. Stepped holds each color until the next stop.',
+    'Where this terrain color sits from low (0) to high (1). Names are labels only. Smooth blend fades between colors; flat bands keep each color until the next type.',
   planetSeaLevel:
-    'The water is a sphere of radius base + sea level, in world units. Below 0 sinks it under the base sphere so more land shows: archipelagos and peaks. Above 0 floods the world into scattered islands. 0 sits at the planet’s average surface. If you raise Relief a lot, lower this to keep coastlines.',
+    'How high the ocean sits. Raise it to flood land into islands. Lower it to show more coastline. If mountains get very tall, lower this to keep beaches visible.',
   planetOceanRes:
-    'Width and height segments of the water sphere, 8 to 512. The water is smooth, so it rarely needs to match the ground. Raise it only if a large wave Height shows facets or the coastline looks polygonal.',
+    'How smooth the water surface is. Everyday use is fine around 128. Raise it if big waves look blocky.',
   planetClarity:
-    'How see-through the open water is. 0 is nearly opaque. Higher values let the sea floor show. Foam and ripples always stay solid.',
-  planetDeep: 'Open water, far from land.',
+    'How see-through the water is. Higher values show more of the seabed.',
+  planetDeep: 'Color of open ocean far from land.',
   planetShallow:
-    'The band approaching the coast, four times the coastline Depth wide. Close to Deep gives a uniform sea. Strong contrast gives a tropical lagoon.',
+    'Color of water near the coast. Strong contrast with Deep Ocean gives a lagoon look.',
   planetFoam:
-    'The bright line at the waterline, and the color of the ripple rings. A near-white tint reads best.',
+    'Bright rim where water meets land, and the color of shore ripples. Near-white usually looks best.',
   planetWaveSpeed:
-    'How fast the water moves. It also scrolls the ripple rings, so 0 freezes both.',
-  planetWaveScale: 'How many swells cross the sphere. Higher values make more, tighter waves.',
+    'How fast the water moves. Zero freezes waves and shore ripples.',
+  planetWaveScale: 'How many wave ripples cross the ocean. Higher makes more, tighter waves.',
   planetWaveHeight:
-    'How far the surface bobs in and out, in world units. Keep it small so the water shimmers instead of churning. Large values need a higher Resolution.',
+    'How far the water surface rises and falls. Keep it small for a soft shimmer.',
   planetFoamDepth:
-    'How deep the water can be and still count as near the coast. It sets the foam line width and, four times over, the shallow band. Raising it pushes the whole shallow zone out to sea.',
+    'How far from shore the bright waterline and shallow tint reach.',
   planetFoamSoft:
-    'The foam line’s edge. 0 is a crisp rim. 1 is a wide, hazy fade. To widen only the shallow tint without a thick rim, raise Depth and drop Softness.',
+    'How soft the bright shoreline edge looks. Zero is crisp. One is a wide fade.',
   planetRippleWidth:
-    'Spacing and thickness of each ring. Small values pack many thin rings near the shore. Large values give a few bold bands.',
+    'Thickness and spacing of shore ripple rings.',
   planetRippleDistance:
-    'How far from the shore the rings reach before they fade. It is separate from coastline Depth, so a thin foam rim can pair with rings that travel far out.',
+    'How far from shore the ripple rings travel before they fade.',
 }
 
 export function getParamHelp(label, key) {

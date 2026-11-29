@@ -32,10 +32,17 @@ The look starts from Messenger. Roads as a painted mask, toon ink, a walker. The
 
 Dock tab **Process**. Tiny Glade-style reveal of this planet. The world is already built. Play turns layers on in order: wire sphere → height → color → sea → roads → houses → trees → lamps and cars → UFO → walker → hold. **3:30 at 1×.** Pause, rate, scrub, record a WebM. Hide puts the panel away. Full write-up: [[README_Final Project#11 November]].
 
-## Debug
+## World Inspector
 
-Dock tab **Debug**. Four clicks: **1. Land**, **2. Height**, **3. Roads**, **4. Refused**. The cream box says what you are looking at. Axes, Grid, Wire, Sites, and Walker are extra helpers. **What is still hard** uses this planet’s mesh time, town time, and refuse counts. Same write-up: [[README_Final Project#11 November]].
+Controls accordion → **World Inspector** (last section, collapsed by default). Large buttons, short labels.
+
+- **View:** Grid, Coordinates, Wireframe
+- **Visibility:** Ocean, Buildings, Robots
+- **Movement Trails:** Agent Trails (red), Villager Trails (blue), Clear Trails
+- **Maps:** Land & Water, Height, Roads
+
+Trails are read-only overlays on the sphere. Full write-up: [[README_Final Project#29 November]].
 
 ## Code
 
-`planet.js`, `PlanetCanvas.jsx`, `planetTown.js`, `planetWalker.js`, `worldProcess.js`, `ProcessFilm.jsx`, `debugLayers.js`, `worldReport.js`.
+`planet.js`, `PlanetCanvas.jsx`, `planetTown.js`, `planetWalker.js`, `planetAgent.js`, `planetVillagers.js`, `planetInfrastructure.js`, `planetWorldMods.js`, `planetTrails.js`, `worldProcess.js`, `ProcessFilm.jsx`, `debugLayers.js`.

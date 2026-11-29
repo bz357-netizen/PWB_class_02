@@ -1,11 +1,12 @@
 /**
- * Local dialogue library for Scout, Nova, Atlas and Ember. English only. No network, no API key.
+ * Local dialogue library for Scout, Lumi, Otto and Bao (ids: scout, nova, atlas, ember).
+ * English only. No network, no API key.
  *
  * Voices
- *   Scout: cheerful, curious, energetic.
- *   Nova:  dreamy, imaginative, inventive (and easily distracted).
- *   Atlas: practical, observant, dry humor.
- *   Ember: gentle, shy, warm (and sometimes sleepy).
+ *   Scout (scout): playful companion — cheerful, curious, energetic.
+ *   Lumi  (nova):  dreamer — gentle, imaginative, observant.
+ *   Otto  (atlas): thinker — analytical, introverted, thoughtful.
+ *   Bao   (ember): gentle soul — shy, warm, quietly funny.
  *
  * Everything is fictional character banter. Lines are written as short "beats" per character
  * (a beat is a role in a conversation: tired, love_work, human_report ...). An encounter is a
@@ -15,7 +16,7 @@
  * given event reads identically in both places.
  */
 
-export const NAMES = { scout: 'Scout', nova: 'Nova', atlas: 'Atlas', ember: 'Ember' }
+export const NAMES = { scout: 'Scout', nova: 'Lumi', atlas: 'Otto', ember: 'Bao' }
 
 const rand = (a, b) => a + Math.random() * (b - a)
 const choose = (list) => list[Math.floor(Math.random() * list.length)]
@@ -73,6 +74,25 @@ const BEATS = {
     thanks: ["Aw, thanks! You're awesome too!", "After a compliment like that, I could run ten more laps!"],
     farewell: ["Okay, I'm going to scout ahead. Talk later!", "Bye! Next time I'll have a brand-new story!"],
     group_chime: ["Me too! Count me in!", "What are you all talking about? Include me!"],
+    morning_open: ["Good morning! Anyone up for a little adventure?", "Rise and shine! The planet is waiting for us!"],
+    morning_reply: ["Really? Let's go check it out!", "Adventure accepted! Last one there is a rusty bolt!"],
+    env_tease: ["Otto, you make everything sound like a science experiment.", "Leave it to Otto to turn a pretty view into data!"],
+    otto_ask: ["Hey Otto, what are you thinking about?", "Otto! Brain break. What are you staring at?"],
+    otto_tease: ["That's a very Otto answer.", "Classic Otto. Ten out of ten mysterious."],
+    env_open: ["Do the trees look taller today, or is that just me being excited?", "Nature update! Everything looks ready for an adventure!"],
+    env_theory: ["Maybe it rained? Or maybe the planet grew a little! Both are cool!", "Hypothesis: more sparkle equals more fun."],
+    env_soft: ["Or the trees are just happy. I'm happy too!", "Good day for trees, good day for me!"],
+    morning_spark: ["I saw sparkles too! Race you toward them!", "Lake sparkles count as treasure. Official Scout ruling!"],
+    morning_slow: ["Slow is fine... for three seconds. Then we zoom!", "Okay, Bao pace for now. Then adventure pace!"],
+    quiet_invite: ["Want to sit? I can sit! ...for a little bit!", "Quiet time? I can whisper my jokes."],
+    quiet_yes: ["Quiet lake, loud heart. I can do that!", "Sitting accepted! Standing-still training!"],
+    quiet_soft: ["I like quiet... briefly!", "Okay, fewer words. More looking!"],
+    quiet_agree: ["Deal!", "Mm-hm!"],
+    evening_open: ["Evening adventure briefing! Who saw something weird?", "Sunset patrol report: lots of pretty, zero boredom!"],
+    evening_note: ["I counted six interesting corners before dusk!", "Discovery log: everything still amazing."],
+    otto_reply: ["Thinking about the next adventure, obviously!", "I'm thinking... we should go that way!"],
+    otto_thanks: ["You're welcome! I give great compliments!", "Anytime, mystery brain!"],
+    funny_aside: ["Plot twist: I already packed snacks for the trees.", "Unexpected joke incoming... wait, that was it!"],
   },
   nova: {
     greet: ['Oh... hello. I was just wondering if clouds are the sky\'s scratch paper.', "Oh, it's you. I almost thought you were an idea in my head.", 'Hi, {peer}. Perfect timing. My crystal just glowed a little.'],
@@ -101,6 +121,23 @@ const BEATS = {
     thanks: ["Thank you... your words are like a little meteor.", "I'll remember that, if I don't forget."],
     farewell: ["I'm off. My ideas are waving at me from up ahead.", "Goodbye... wait, where was I going?"],
     group_chime: ["What are you talking about? I think I just had an idea, too.", "Mm, I'll join in. I wasn't doing anything important anyway."],
+    morning_spark: ["I saw something sparkling near the lake yesterday.", "The morning light on the water looks like tiny ideas."],
+    env_open: ["The trees look a little different today.", "The air feels softer. Did the forest change overnight?"],
+    quiet_invite: ["Bao, do you want to sit by the lake for a while?", "Bao... want to find a quiet spot with me?"],
+    quiet_soft: ["I like that we don't always have to talk.", "Quiet company is still company."],
+    evening_open: ["The evening light makes every shadow look thoughtful.", "I keep noticing small changes in the hills."],
+    morning_open: ["Good morning... the air feels like a new page.", "Morning light is soft. Perfect for noticing things."],
+    morning_reply: ["Yes. Let's go gently and look closely.", "A sparkling lake sounds like a lovely beginning."],
+    morning_slow: ["Slow is good. Rushing blurs the colors.", "We can wander at Bao's pace. I don't mind."],
+    env_tease: ["Otto makes the world sound like a poem written in numbers.", "You and your patterns... I still like hearing them."],
+    env_theory: ["Perhaps the moisture shifted. Or maybe the trees dreamed differently.", "I felt a change before I could name it."],
+    env_soft: ["Maybe they are simply having a gentle day.", "I hope the trees feel seen."],
+    otto_ask: ["Otto, what are you noticing right now?", "Otto... your quiet face looks full of thoughts."],
+    otto_tease: ["That answer sounds exactly like you.", "Very Otto. Softly precise."],
+    otto_reply: ["I was watching the light move across the water.", "Nothing urgent. Just the world rearranging itself."],
+    otto_thanks: ["Thank you. That was kind.", "I'll keep that warmth."],
+    evening_note: ["The hills changed hue after the clouds passed.", "Small details keep collecting in my mind."],
+    funny_aside: ["If ideas were leaves, today would be autumn.", "I almost invented a cloud pillow. Almost."],
   },
   atlas: {
     greet: ["Hey, {peer}. Road treat you well?", "Hello. I just finished this stretch of patrol. Care to walk along?", "Morning. I already have today's repair list sorted."],
@@ -129,6 +166,23 @@ const BEATS = {
     thanks: ["Thanks. I'll remember the favor.", "That helps. I'm back to full power."],
     farewell: ["Alright, I'll get back to work. See you around.", "Jobs are waiting on me. Talk next time."],
     group_chime: ["Let me add one thing: three heads beat two.", "You talk, I'll listen. If a job comes up, I'm off."],
+    env_theory: ["Possibly due to the recent rainfall. I noticed the soil moisture has increased.", "A pattern. Humidity rose, then the canopy answered."],
+    otto_reply: ["Nothing in particular. Just observing the terrain.", "I am cataloguing irregularities. It is... peaceful."],
+    otto_thanks: ["...Thank you, I think.", "Noted. I will file that under unexpected compliments."],
+    evening_note: ["I logged three terrain anomalies before dusk.", "Interesting. The wind pattern shifted after midday."],
+    morning_open: ["Morning. Conditions look suitable for a short survey.", "Good morning. I recommend a measured start."],
+    morning_spark: ["Sparkle often indicates surface reflection after moisture.", "I noted similar glints near the shore yesterday."],
+    morning_reply: ["A controlled inspection is acceptable.", "We can investigate. Slowly."],
+    morning_slow: ["Agreed. Pace reduction improves observation quality.", "Bao's request is reasonable."],
+    env_open: ["The canopy density appears altered.", "Subtle vegetation change detected."],
+    env_tease: ["Humor noted. The method remains useful.", "Call it science if you want. It still explains the trees."],
+    env_soft: ["Or they are having a statistically good day.", "Possible. Morale of trees is hard to quantify."],
+    quiet_invite: ["If you require quiet, the lakeside is efficient.", "A low-stimulus area would help focus."],
+    quiet_yes: ["Acceptable.", "Yes. Quiet supports clear thinking."],
+    quiet_soft: ["Silence is data too.", "We do not need constant speech."],
+    quiet_agree: ["Agreed.", "Correct."],
+    evening_open: ["Evening summary: several minor terrain notes.", "Dusk is a good time to compare daytime readings."],
+    funny_aside: ["Unexpected humor protocol: trees probably do not need snacks.", "I attempted a joke. Calibration pending."],
   },
   ember: {
     greet: ["Oh... hello. I didn't startle you, did I?", "Um... hi. The breeze is nice today.", "Oh... it's you, {peer}. I'm a little happy."],
@@ -157,6 +211,24 @@ const BEATS = {
     thanks: ["Thank you... I feel a little warmer now.", "Mm, hearing that took half of my tiredness away today."],
     farewell: ["I'll head over there then... thank you for talking with me.", "Goodbye. I'd like to talk again next time."],
     group_chime: ["I... would like to listen too, if that's okay?", "You all sound like you're having fun. I'll just sit here and listen."],
+    morning_slow: ["Can we go slowly? I haven't finished waking up.", "Adventure sounds nice... if we walk at nap speed."],
+    env_soft: ["Maybe the trees are just having a good day.", "I think the forest looks happier. Or maybe I do."],
+    quiet_yes: ["That sounds nice. It's quieter there.", "Yes. Lakes are good at keeping secrets."],
+    quiet_agree: ["Me too.", "Mm. Same."],
+    funny_aside: ["If the trees are happy, maybe they will share snacks.", "I almost said something clever... then I forgot it. Still funny somehow."],
+    morning_open: ["Good morning... if we're going anywhere, can it be gentle?", "Morning. I woke up, mostly."],
+    morning_spark: ["Sparkles are pretty... from a safe distance.", "I saw them too. Soft and shiny."],
+    morning_reply: ["Okay... let's look. Slowly.", "I'll come. Please don't rush me."],
+    env_open: ["The trees feel different... warmer, maybe?", "Something changed. I can't say what, but I feel it."],
+    env_theory: ["Maybe rain? Or maybe they stretched a little.", "I don't know the science. It just looks kinder."],
+    env_tease: ["Hee... Otto explains everything so carefully.", "Science Otto makes me feel safer somehow."],
+    otto_ask: ["Otto... what are you thinking?", "Um, Otto? You look very focused."],
+    otto_tease: ["That does sound like you.", "Hee. Very Otto."],
+    otto_reply: ["I was thinking about quiet places.", "Nothing big. Just... noticing."],
+    otto_thanks: ["Oh... thank you.", "That made me smile a little."],
+    quiet_soft: ["I like that we don't always have to talk.", "Quiet with you feels easy."],
+    evening_open: ["Evenings feel soft... like a scarf.", "The light is gentle tonight."],
+    evening_note: ["I noticed the wind smelled a tiny bit sweet.", "I watched the shadows get longer and felt calm."],
   },
 }
 
@@ -484,6 +556,11 @@ const PAIR_TOPICS = [
   { id: 'discovery', openers: { scout: 2, atlas: 2, ember: 1.6, nova: 1.6 }, seq: ['A:discovery_open', 'B:discovery_reply', 'A:joke_open', 'B:joke_reply'] },
   { id: 'joke', openers: { scout: 3, atlas: 1.2, nova: 1.5, ember: 0.8 }, seq: ['A:joke_open', 'B:joke_reply', 'B:joke_open', 'A:joke_reply'] },
   { id: 'disagree', openers: { scout: 2.5, nova: 1.8, atlas: 2.2, ember: 0.6 }, seq: ['A:disagree_open', 'B:disagree_reply', 'A:disagree_resolve', 'B:thanks'] },
+  // Society scripts (Scout / Lumi / Otto / Bao).
+  { id: 'env_talk', openers: { nova: 3.2, atlas: 2.4, scout: 1.2, ember: 1.4 }, seq: ['A:env_open', 'B:env_theory', 'A:env_tease', 'B:env_soft'] },
+  { id: 'scout_otto', openers: { scout: 3.4, atlas: 1.1, nova: 0.4, ember: 0.3 }, seq: ['A:otto_ask', 'B:otto_reply', 'A:otto_tease', 'B:otto_thanks'] },
+  { id: 'quiet_friends', openers: { nova: 3.5, ember: 3.2, scout: 0.2, atlas: 0.2 }, seq: ['A:quiet_invite', 'B:quiet_yes', 'A:quiet_soft', 'B:quiet_agree'] },
+  { id: 'bao_aside', openers: { ember: 2.8, nova: 1.6, scout: 1.2, atlas: 0.8 }, seq: ['A:funny_aside', 'B:joke_reply', 'A:thanks'] },
 ]
 
 const GROUP_TOPICS = [
@@ -493,6 +570,9 @@ const GROUP_TOPICS = [
   { id: 'g_joke', openers: { scout: 3, atlas: 1.2, nova: 1.5, ember: 0.8 }, seq: ['A:joke_open', 'B:joke_reply', 'C:joke_open', 'A:joke_reply'] },
   { id: 'g_work', openers: { ember: 3, scout: 1.2, nova: 1.4, atlas: 0.5 }, seq: ['A:tired', 'B:love_work', 'C:encourage', 'A:thanks'] },
   { id: 'g_lost', openers: { ember: 2.5, nova: 2, scout: 1.4, atlas: 0.5 }, seq: ['A:lost_open', 'B:lost_reply', 'C:lost_reply', 'A:thanks'] },
+  { id: 'morning_walk', openers: { scout: 3.6, nova: 2.2, ember: 1.8, atlas: 0.2 }, seq: ['A:morning_open', 'B:morning_spark', 'A:morning_reply', 'C:morning_slow'] },
+  { id: 'evening_talk', openers: { nova: 2.8, atlas: 2.6, scout: 2, ember: 0.3 }, seq: ['A:evening_open', 'B:evening_note', 'C:env_tease', 'B:env_theory'] },
+  { id: 'g_env', openers: { nova: 3, atlas: 2.5, scout: 1.6, ember: 1.5 }, seq: ['A:env_open', 'B:env_theory', 'C:env_tease', 'D:env_soft'] },
 ]
 
 function weighted(items, weightOf) {
@@ -519,6 +599,18 @@ const TOPIC_NEEDS = {
   traffic: (ctx, ids) => (ids.some((id) => ctx.nearCar?.[id]) ? 5 : 0.5),
   weather: (ctx) => (ctx.weather && ctx.weather !== 'clear' ? 3 : 1),
   g_weather: (ctx) => (ctx.weather && ctx.weather !== 'clear' ? 3 : 1),
+  // Life and working-status chats are the default “how’s it going” when two robots meet.
+  workload: () => 3.2,
+  cheer: () => 2.4,
+  pride: () => 2.6,
+  g_work: () => 2.8,
+  env_talk: () => 3.4,
+  scout_otto: () => 2.6,
+  quiet_friends: () => 3.1,
+  bao_aside: () => 2.2,
+  morning_walk: () => 3.5,
+  evening_talk: () => 3.3,
+  g_env: () => 3.2,
 }
 
 /**
@@ -539,19 +631,43 @@ export function buildEncounter(memberIds, ctx, memory, forceTopic) {
     })
   memory?.topics.set(key, topic.id)
 
-  const first = weighted(ids, (id) => topic.openers[id] ?? 1)
-  const rest = ids.filter((id) => id !== first).sort(() => Math.random() - 0.5)
-  const roles = { A: first, B: rest[0], C: rest[1] ?? rest[0] }
+  // Prefer natural openers for society scripts; otherwise weight by opener scores.
+  let first = weighted(ids, (id) => topic.openers[id] ?? 1)
+  if (topic.id === 'scout_otto' && ids.includes('scout') && ids.includes('atlas')) first = 'scout'
+  if (topic.id === 'quiet_friends' && ids.includes('nova')) first = 'nova'
+  if (topic.id === 'morning_walk' && ids.includes('scout')) first = 'scout'
+  if ((topic.id === 'env_talk' || topic.id === 'g_env') && ids.includes('nova')) first = 'nova'
+  const rest = ids.filter((id) => id !== first)
+  // Stable partner order for scripted multi-role beats (B/C/D).
+  if (topic.id === 'env_talk' || topic.id === 'g_env') {
+    rest.sort((a, b) => {
+      const rank = { atlas: 0, scout: 1, ember: 2, nova: 3 }
+      return (rank[a] ?? 9) - (rank[b] ?? 9)
+    })
+  } else if (topic.id === 'morning_walk') {
+    rest.sort((a, b) => {
+      const rank = { nova: 0, ember: 1, atlas: 2, scout: 3 }
+      return (rank[a] ?? 9) - (rank[b] ?? 9)
+    })
+  } else if (topic.id === 'evening_talk') {
+    rest.sort((a, b) => {
+      const rank = { atlas: 0, scout: 1, nova: 2, ember: 3 }
+      return (rank[a] ?? 9) - (rank[b] ?? 9)
+    })
+  } else rest.sort(() => Math.random() - 0.5)
+  const roles = { A: first, B: rest[0], C: rest[1] ?? rest[0], D: rest[2] ?? rest[1] ?? rest[0] }
 
   const seq = topic.seq.slice()
   if (topic.tail && Math.random() < 0.5) seq.push(topic.tail)
-  if (Math.random() < 0.55) seq.unshift('A:greet')
+  const scripted = ['morning_walk', 'evening_talk', 'quiet_friends', 'scout_otto', 'env_talk', 'g_env'].includes(topic.id)
+  if (!scripted && Math.random() < 0.55) seq.unshift('A:greet')
 
   const lines = []
   let previous = null
   for (const token of seq) {
     const [role, beat] = token.split(':')
     const who = roles[role]
+    if (!who || !ids.includes(who)) continue
     let text = beatLine(who, beat, ctx, memory)
     if (!text) continue
     const peerId = previous && previous !== who ? previous : ids.find((id) => id !== who)
@@ -643,22 +759,22 @@ export function envReaction(id, ctx, kind, memory) {
 // Talking to the player
 // ---------------------------------------------------------------------------------------------
 const INTROS = {
-  scout: ["Hehe, you found me! I'm Scout, the fastest and loudest one here! Want to play?", "Oh, you came! I was just wondering if anyone would stop by to play. And it's you!"],
-  nova: ["Oh... hi. I'm Nova. I was halfway through an idea, and you showed up. Maybe it's about you.", "Mm, hello. My crystal flickered when you arrived. I think that's a good sign."],
-  atlas: ["Hello. I'm Atlas, inspection and repairs. If you need a hand, just say so.", "Oh, you're here. I just reached this spot on patrol. Walk along for a bit?"],
-  ember: ["Oh... hi. I'm Ember. Um... thank you for coming over to me.", "Mm... hello. I'm a little nervous, but seeing you helps me relax."],
+  scout: ["Hehe, you found me! I'm Scout, the playful companion! Want to play?", "Oh, you came! I was just looking for friends. And it's you!"],
+  nova: ["Oh... hi. I'm Lumi. I was watching the weather change, and you arrived like a soft idea.", "Mm, hello. I'm Lumi. The light felt friendly when you showed up."],
+  atlas: ["Hello. I'm Otto. I observe first, then speak. What do you need?", "Otto here. I was mapping a pattern. You can walk with me if you like."],
+  ember: ["Oh... hi. I'm Bao. Um... thank you for coming over to me.", "Mm... hello. I'm Bao. I'm a little shy, but I'm glad you're here."],
 }
 const RETURNS = {
   scout: ["You're back! I knew you couldn't stay away!", "Hey, welcome back! I found so many fun things since you left."],
-  nova: ["You came back... I think what I was thinking about has something to do with you.", "Oh, again? My ideas all ran out to welcome you."],
-  atlas: ["Back already? Good timing. I just finished a job.", "Hello again. Road treat you well?"],
+  nova: ["You came back... I kept a quiet thought warm for you.", "Oh, again? The evening feels kinder when you return."],
+  atlas: ["Back already? Good. I have new observations.", "Hello again. Terrain still behaving."],
   ember: ["You came back... I'm, I'm really happy.", "Mm, welcome back. I was spacing out by myself for a while."],
 }
 const WHO = {
-  scout: ["I'm Scout, the planet's fastest explorer with the loudest voice!"],
-  nova: ["I'm Nova, a little robot who loves inventing and daydreaming. I drift off a lot, so please forgive me."],
-  atlas: ["I'm Atlas, a field inspector. I love fixing broken things. Mostly because they keep breaking."],
-  ember: ["I'm Ember... a little shy, and often sleepy. I stitched this scarf myself."],
+  scout: ["I'm Scout — the playful companion. Fast feet, loud heart, always ready to explore!"],
+  nova: ["I'm Lumi, the dreamer. I notice weather, trees, and tiny changes other people rush past."],
+  atlas: ["I'm Otto, the thinker. I watch, measure, and sometimes join Scout's louder plans."],
+  ember: ["I'm Bao... a gentle soul. A little shy, warm, and occasionally unexpectedly funny."],
 }
 const FRIEND = {
   scout: ["Friends? Absolutely! From now on you're my number one friend, no take-backs!"],

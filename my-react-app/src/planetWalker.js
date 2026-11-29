@@ -186,6 +186,7 @@ export function resolveTrunks(dir, trunks, radius = 0.1) {
   for (let iter = 0; iter < 3; iter++) {
     let moved = false
     for (const trunk of trunks) {
+      if (!trunk || trunk.alive === false || !(trunk.radius > 0)) continue
       if (dir.dot(trunk.dir) < reach) continue
       wallOffset.copy(dir).addScaledVector(trunk.dir, -dir.dot(trunk.dir))
       const dist = wallOffset.length() * PLANET_RADIUS
@@ -218,6 +219,7 @@ function wallOverlaps(dir, wall, radius) {
 }
 
 function trunkOverlaps(dir, trunk, radius) {
+  if (!trunk || trunk.alive === false || !(trunk.radius > 0)) return false
   if (dir.dot(trunk.dir) < Math.cos(1.4 / PLANET_RADIUS)) return false
   wallOffset.copy(dir).addScaledVector(trunk.dir, -dir.dot(trunk.dir))
   const min = trunk.radius + radius

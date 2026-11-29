@@ -5,18 +5,12 @@ import AccountMenu from './AccountMenu.jsx'
 import SignInScreen from './SignInScreen.jsx'
 import { useAuth } from './useAuth.js'
 import {
-  BLEND_OPS,
   MAX_NOISE_LAYERS,
-  NOISE_EQUATIONS,
-  SHAPE_OPS,
   createNoiseLayer,
-  getNoiseEquation,
-  getShapeOp,
 } from './noise.js'
 import { getParamHelp } from './paramHelp.js'
 import ParamTooltip from './ParamTooltip.jsx'
 import { WEATHER_OPS } from './daylight.js'
-import { manhattanEnv } from './manhattanEnv.js'
 import { EVENT_SIMS, formatEventTime } from './eventSim.js'
 import { CLIMATES, COUNTRIES } from './livingSim.js'
 import {
@@ -36,18 +30,19 @@ import {
   MAX_COLOR_STOPS,
   OCEAN_RESOLUTIONS,
   PLANET_DETAILS,
-  PLANET_MAPPINGS,
-  PLANET_MESHES,
   createColorStops,
   createDebugParams,
   createOceanParams,
+  normalizeStopName,
   rampCss,
+  suggestStopName,
 } from './planet.js'
-import { worldBuildReport } from './worldReport.js'
-import { DEBUG_GROUPS, debugChallenges, debugNow } from './debugLayers.js'
 import {
-  AGENT_DESIGNS,
-  agentDesign,
+  INSPECTOR_MAPS,
+  INSPECTOR_VIEW,
+  INSPECTOR_VISIBILITY,
+} from './debugLayers.js'
+import {
   AGENT_EMOTES,
   AGENT_EXPRESSIONS,
   AGENT_MODES,
@@ -55,20 +50,18 @@ import {
   createAgentParams,
 } from './planetAgent.js'
 import { MAX_CARS, createTownParams } from './planetTown.js'
+import { DEFAULT_INFRA_THRESHOLDS } from './planetInfrastructure.js'
+import {
+  requestInfraStatus,
+  requestLocateInfra,
+  subscribeInfrastructure,
+} from './infrastructureBridge.js'
 import AgentLook from './AgentLook.jsx'
 import AgentTalk from './AgentTalk.jsx'
 import UfoTalk from './UfoTalk.jsx'
 import InspectPanel from './InspectPanel.jsx'
 import ProcessFilm from './ProcessFilm.jsx'
-import {
-  SKIN_EMOTES,
-  SKIN_EXPRESSIONS,
-  SKIN_PARTS,
-  SKIN_STATES,
-  createSkinParams,
-  formatSkinTime,
-  partPose,
-} from './skinStudio.js'
+import TerrainNoisePanel from './TerrainNoisePanel.jsx'
 import { createProcessParams, formatProcessTime } from './worldProcess.js'
 import './App.css'
 
@@ -78,8 +71,8 @@ const CsgCanvas = lazy(() => import('./CsgCanvas.jsx'))
 const ShaderCanvas = lazy(() => import('./ShaderCanvas.jsx'))
 const DeconstructCanvas = lazy(() => import('./DeconstructCanvas.jsx'))
 const PlanetCanvas = lazy(() => import('./PlanetCanvas.jsx'))
-const SkinCanvas = lazy(() => import('./SkinCanvas.jsx'))
 const RobotsShowcase = lazy(() => import('./RobotsShowcase.jsx'))
+const VillagersShowcase = lazy(() => import('./VillagersShowcase.jsx'))
 
 const PLANE_RESOLUTIONS = [95, 300, 500, 1000]
 const VOXEL_RESOLUTIONS = [24, 32, 48, 64]
@@ -87,13 +80,13 @@ const CSG_RESOLUTIONS = [16, 24, 32, 40]
 
 const VIEWS = [
   { id: 'planet', label: 'Planet' },
-  { id: 'skin', label: 'Skin' },
   { id: 'field', label: 'Field' },
   { id: 'shaders', label: 'Shaders' },
   { id: 'voxel', label: 'Voxel' },
   { id: 'csg', label: 'CSG' },
   { id: 'break', label: 'Break' },
   { id: 'robots', label: 'Robots' },
+  { id: 'villagers', label: 'Villagers' },
 ]
 
 function viewFromHash(hash = '') {
@@ -127,8 +120,6 @@ const initialParams = {
   fieldResolution: 18,
   timeOfDay: 12,
   weather: 'clear',
-  manhattanMode: 'live',
-  manhattanWindy: false,
   simEvent: 'none',
   simPlaying: false,
   simTime: 0,
@@ -148,7 +139,6 @@ const initialParams = {
   ...createOceanParams(),
   ...createAgentParams(),
   ...createTownParams(),
-  ...createSkinParams(),
   ...createProcessParams(),
   planetSpin: 0.2,
   planetStepped: true,
@@ -190,28 +180,36 @@ const initialParams = {
   ],
 }
 
-function Slider({ label, min, max, step, value, onChange, format, helpKey }) {
+function Slider({ label, min, max, step, value, onChange, format, helpKey, hint }) {
   const fill = ((value - min) / (max - min)) * 100
   const readout = format ? format(value) : value.toFixed(2)
   const help = getParamHelp(label, helpKey)
 
   return (
-    <label className="slider-row">
-      <span className="slider-meta">
-        <ParamTooltip label={label} help={help} />
-        <span className="slider-value">{readout}</span>
-      </span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        style={{ '--fill': `${fill}%` }}
-        onChange={(event) => onChange(Number(event.target.value))}
-      />
-    </label>
+    <div className="control-block">
+      <label className="slider-row">
+        <span className="slider-meta">
+          <ParamTooltip label={label} help={help} />
+          <span className="slider-value">{readout}</span>
+        </span>
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          style={{ '--fill': `${fill}%` }}
+          onChange={(event) => onChange(Number(event.target.value))}
+        />
+      </label>
+      {hint ? <p className="control-hint">{hint}</p> : null}
+    </div>
   )
+}
+
+function ControlHint({ children }) {
+  if (!children) return null
+  return <p className="control-hint">{children}</p>
 }
 
 function Select({ label, value, onChange, options, helpKey }) {
@@ -233,12 +231,179 @@ function Select({ label, value, onChange, options, helpKey }) {
   )
 }
 
-function PanelSection({ title, note, defaultOpen = true, children }) {
+function InfrastructurePanel({ params, onChange }) {
+  const [snap, setSnap] = useState(() => ({
+    ready: false,
+    live: false,
+    counts: { total: 0, pending: 0, approved: 0, inProgress: 0, completed: 0, bridges: 0, roads: 0 },
+    requests: [],
+    thresholds: DEFAULT_INFRA_THRESHOLDS,
+  }))
+  const [filter, setFilter] = useState('all')
+
+  useEffect(() => subscribeInfrastructure(setSnap), [])
+
+  const requests = (snap.requests ?? []).filter((r) => {
+    if (filter === 'all') return true
+    if (filter === 'bridge' || filter === 'road') return r.type === filter
+    return r.status === filter
+  })
+
+  const nextStatuses = (status) => {
+    if (status === 'Pending') return ['Approved']
+    if (status === 'Approved') return ['In Progress', 'Pending']
+    if (status === 'In Progress') return ['Completed', 'Approved']
+    return ['Pending']
+  }
+
+  return (
+    <PanelSection
+      title="Bridge & Road Requests"
+      note="Villagers ask for bridges and roads when everyday travel is hard. Nothing is built until you approve."
+      defaultOpen={false}
+    >
+      <p className="panel-note infra-summary">
+        {snap.ready
+          ? `${snap.counts.total} requests · ${snap.counts.pending} pending · ${snap.counts.bridges} bridges · ${snap.counts.roads} roads${snap.live ? '' : ' · snapshot'}`
+          : 'Open Planet so villagers can travel and file requests.'}
+      </p>
+
+      <div className="btn-row infra-filters">
+        {[
+          ['all', 'All'],
+          ['Pending', 'Pending'],
+          ['bridge', 'Bridges'],
+          ['road', 'Roads'],
+          ['Approved', 'Approved'],
+          ['In Progress', 'Active'],
+          ['Completed', 'Done'],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={filter === id ? 'is-on' : ''}
+            onClick={() => setFilter(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <details className="infra-thresholds">
+        <summary>Request thresholds</summary>
+        <Slider
+          label="Bridge water (m)"
+          min={2}
+          max={40}
+          step={1}
+          value={params.infraBridgeMinWaterM ?? 10}
+          onChange={onChange('infraBridgeMinWaterM')}
+          format={(v) => `${Math.round(v)} m`}
+        />
+        <Slider
+          label="Bridge detour ×"
+          min={1.2}
+          max={5}
+          step={0.1}
+          value={params.infraBridgeDetourRatio ?? 2}
+          onChange={onChange('infraBridgeDetourRatio')}
+          format={(v) => `${Number(v).toFixed(1)}×`}
+        />
+        <Slider
+          label="Bridge trips / day"
+          min={1}
+          max={20}
+          step={1}
+          value={params.infraBridgeMinTrips ?? 3}
+          onChange={onChange('infraBridgeMinTrips')}
+          format={(v) => String(Math.round(v))}
+        />
+        <Slider
+          label="Road detour ×"
+          min={1.1}
+          max={4}
+          step={0.1}
+          value={params.infraRoadDetourRatio ?? 1.5}
+          onChange={onChange('infraRoadDetourRatio')}
+          format={(v) => `${Number(v).toFixed(1)}×`}
+        />
+        <Slider
+          label="Road trips / day"
+          min={1}
+          max={20}
+          step={1}
+          value={params.infraRoadMinTrips ?? 5}
+          onChange={onChange('infraRoadMinTrips')}
+          format={(v) => String(Math.round(v))}
+        />
+      </details>
+
+      {requests.length === 0 ? (
+        <p className="panel-note">
+          No matching requests yet. Villagers file them when water blocks routes or detours stay long.
+        </p>
+      ) : (
+        <ul className="infra-list">
+          {requests.map((req) => (
+            <li key={req.id} className={`infra-card status-${req.status.replace(/\s+/g, '-').toLowerCase()}`}>
+              <div className="infra-card-head">
+                <strong>{req.title}</strong>
+                <span className="infra-status">{req.status}</span>
+              </div>
+              <p className="infra-meta">
+                Requester {req.requester?.name ?? '—'}
+                {req.requester?.houseId != null ? ` · House ${req.requester.houseId}` : ''}
+                {' · '}
+                {req.supportCount} supporter{req.supportCount === 1 ? '' : 's'}
+                {' · '}
+                {req.tripsToday ?? 0} trips today
+              </p>
+              <p className="infra-meta">Location {req.locationLabel}</p>
+              <p className="infra-reason">{req.reason}</p>
+              {req.supporters?.length > 1 ? (
+                <p className="infra-meta">
+                  Supported by{' '}
+                  {req.supporters
+                    .slice(0, 6)
+                    .map((s) => s.name)
+                    .join(', ')}
+                  {req.supporters.length > 6 ? ` +${req.supporters.length - 6}` : ''}
+                </p>
+              ) : null}
+              <div className="btn-row">
+                {req.mid ? (
+                  <button type="button" onClick={() => requestLocateInfra(req.mid)}>
+                    Locate
+                  </button>
+                ) : null}
+                {nextStatuses(req.status).map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    className={status === 'Approved' || status === 'In Progress' ? 'is-on' : ''}
+                    onClick={() => requestInfraStatus(req.id, status)}
+                  >
+                    {status === 'Pending' ? 'Reopen' : status}
+                  </button>
+                ))}
+              </div>
+              <p className="infra-meta infra-note">
+                Approval required — no automatic construction.
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </PanelSection>
+  )
+}
+
+function PanelSection({ title, note, defaultOpen = true, children, nested = false }) {
   const [open, setOpen] = useState(defaultOpen)
 
   return (
     <details
-      className="panel-section"
+      className={`panel-section${nested ? ' is-nested' : ''}`}
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
@@ -428,24 +593,22 @@ function OnOff({ value, onChange, on = 'On', off = 'Off' }) {
   )
 }
 
-function ColorRow({ label, helpKey, value, onChange }) {
+function ColorRow({ label, helpKey, value, onChange, hint }) {
   return (
-    <label className="color-row">
-      <ParamTooltip label={label} help={getParamHelp(label, helpKey)} />
-      <input type="color" value={value} onChange={(event) => onChange(event.target.value)} />
-    </label>
+    <div className="control-block">
+      <label className="color-row">
+        <ParamTooltip label={label} help={getParamHelp(label, helpKey)} />
+        <input type="color" value={value} onChange={(event) => onChange(event.target.value)} />
+      </label>
+      {hint ? <p className="control-hint">{hint}</p> : null}
+    </div>
   )
 }
 
-function PlanetControls({ params, stats, onChange }) {
+function PlanetControls({ params, stats, onChange, onPatch }) {
   const stops = params.planetStops ?? []
-  const mapping =
-    PLANET_MAPPINGS.find((item) => item.id === params.planetMapping) ?? PLANET_MAPPINGS[0]
-  const mesh = PLANET_MESHES.find((item) => item.id === params.planetMesh) ?? PLANET_MESHES[0]
   const seaT = stats?.seaT
   const oceanOn = params.planetOcean !== false
-  const foamOn = params.planetFoamOn !== false
-  const ripplesOn = params.planetRipplesOn !== false
 
   const setStop = (index, key) => (value) => {
     onChange('planetStops')(
@@ -467,7 +630,15 @@ function PlanetControls({ params, stats, onChange }) {
         gapColor = sorted[i - 1].color
       }
     }
-    onChange('planetStops')([...stops, { at: Number(gapAt.toFixed(2)), color: gapColor }])
+    const at = Number(gapAt.toFixed(2))
+    onChange('planetStops')([
+      ...stops,
+      {
+        at,
+        color: gapColor,
+        name: suggestStopName(at, stops),
+      },
+    ])
   }
 
   const removeStop = (index) => {
@@ -475,51 +646,28 @@ function PlanetControls({ params, stats, onChange }) {
     onChange('planetStops')(stops.filter((_, i) => i !== index))
   }
 
+  const stopLabel = (stop, index) =>
+    normalizeStopName(stop?.name, suggestStopName(stop?.at ?? 0.5, stops.filter((_, i) => i !== index)))
+
   return (
     <>
       <PanelSection
-        title="Planet"
-        note="The same noise stack becomes height on this ball. Stepped only changes the color bands. The ground stays a smooth hill. Land cottages, water houses and mountain cabins are chosen from the real terrain."
+        title="Landscape"
+        note="Shape how tall the land is, how fast the planet turns, and how sharp the ground looks."
+        defaultOpen={false}
       >
-        <p className="panel-note">Mapping</p>
-        <div className="btn-row">
-          {PLANET_MAPPINGS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={mapping.id === item.id ? 'is-on' : ''}
-              onClick={() => onChange('planetMapping')(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <p className="panel-note">{mapping.note}</p>
-        <p className="panel-note">Sphere mesh</p>
-        <div className="btn-row">
-          {PLANET_MESHES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={mesh.id === item.id ? 'is-on' : ''}
-              onClick={() => onChange('planetMesh')(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <p className="panel-note">{mesh.note} Switch to Lines to see the cells.</p>
         <Slider
-          label="Relief"
+          label="Terrain Height"
           min={0}
           max={1.5}
           step={0.01}
           value={params.planetRelief ?? 0.55}
           onChange={onChange('planetRelief')}
           helpKey="planetRelief"
+          hint="Higher makes taller mountains and deeper valleys. Zero is a smooth ball."
         />
         <Slider
-          label="Spin"
+          label="Rotation Speed"
           min={0}
           max={1}
           step={0.01}
@@ -527,9 +675,10 @@ function PlanetControls({ params, stats, onChange }) {
           onChange={onChange('planetSpin')}
           format={(value) => `${Math.round(value * 100)}%`}
           helpKey="planetSpin"
+          hint="How quickly the planet turns. Zero keeps it still."
         />
         <Slider
-          label="Detail"
+          label="Terrain Quality"
           min={32}
           max={192}
           step={1}
@@ -537,6 +686,7 @@ function PlanetControls({ params, stats, onChange }) {
           onChange={onChange('planetDetail')}
           format={(value) => String(Math.round(value))}
           helpKey="planetDetail"
+          hint="Higher looks sharper along coasts and ridges, but updates more slowly."
         />
         <div className="btn-row btn-row-4">
           {PLANET_DETAILS.map((cells) => (
@@ -550,115 +700,123 @@ function PlanetControls({ params, stats, onChange }) {
             </button>
           ))}
         </div>
-        <p className="panel-note">Surface display</p>
-        <div className="layer-actions">
-          <button
-            type="button"
-            className={!params.showMesh ? 'is-on' : ''}
-            onClick={() => onChange('showMesh')(false)}
-          >
-            Lines
-          </button>
-          <button
-            type="button"
-            className={params.showMesh ? 'is-on' : ''}
-            onClick={() => onChange('showMesh')(true)}
-          >
-            Solid
-          </button>
-        </div>
+        <ControlHint>Quick quality presets — try 64 for everyday use, 128+ for finer detail.</ControlHint>
         {stats ? (
           <p className="panel-note">
-            {stats.vertices.toLocaleString()} vertices · {stats.triangles.toLocaleString()} tris ·{' '}
-            {stats.ms} ms
+            Built in {stats.ms} ms
           </p>
         ) : null}
-      </PanelSection>
 
-      <PanelSection
-        title="Color stops"
-        note="Elevation runs from this planet’s lowest point (0) to its highest (1). Each stop paints one height. The line marks the sea."
-      >
-        <div className="ramp-preview" style={{ background: rampCss(stops, params.planetStepped) }}>
-          {oceanOn && seaT != null && seaT >= 0 && seaT <= 1 ? (
-            <span className="ramp-sea" style={{ left: `${seaT * 100}%` }} />
-          ) : null}
-        </div>
-        <div className="btn-row">
-          <button
-            type="button"
-            className={!params.planetStepped ? 'is-on' : ''}
-            onClick={() => onChange('planetStepped')(false)}
-          >
-            Gradient
-          </button>
-          <button
-            type="button"
-            className={params.planetStepped ? 'is-on' : ''}
-            onClick={() => onChange('planetStepped')(true)}
-          >
-            Stepped
-          </button>
-        </div>
-        {stops.map((stop, index) => (
-          <div className="stop-row" key={index}>
-            <input
-              type="color"
-              value={stop.color}
-              aria-label={`Stop ${index + 1} color`}
-              onChange={(event) => setStop(index, 'color')(event.target.value)}
-            />
-            <Slider
-              label={`Stop ${index + 1}`}
-              min={0}
-              max={1}
-              step={0.01}
-              value={stop.at}
-              onChange={setStop(index, 'at')}
-              helpKey="planetStop"
-            />
+        <PanelSection
+          nested
+          title="Terrain Colors"
+          note="Paint the planet from low ground to high peaks. The line on the bar marks the sea."
+          defaultOpen={false}
+        >
+          <div className="ramp-preview" style={{ background: rampCss(stops, params.planetStepped) }}>
+            {oceanOn && seaT != null && seaT >= 0 && seaT <= 1 ? (
+              <span className="ramp-sea" style={{ left: `${seaT * 100}%` }} />
+            ) : null}
+          </div>
+          <p className="control-hint">Smooth blend or flat bands between colors.</p>
+          <div className="btn-row">
             <button
               type="button"
-              className="stop-remove"
-              aria-label={`Remove stop ${index + 1}`}
-              disabled={stops.length <= 2}
-              onClick={() => removeStop(index)}
+              className={!params.planetStepped ? 'is-on' : ''}
+              onClick={() => onChange('planetStepped')(false)}
             >
-              ×
+              Smooth blend
+            </button>
+            <button
+              type="button"
+              className={params.planetStepped ? 'is-on' : ''}
+              onClick={() => onChange('planetStepped')(true)}
+            >
+              Flat bands
             </button>
           </div>
-        ))}
-        <div className="layer-actions">
-          <button type="button" onClick={addStop} disabled={stops.length >= MAX_COLOR_STOPS}>
-            Add stop
-          </button>
-          <button type="button" onClick={() => onChange('planetStops')(createColorStops())}>
-            Reset
-          </button>
-        </div>
+          {stops.map((stop, index) => {
+            const label = stopLabel(stop, index)
+            return (
+              <div className="stop-row" key={index}>
+                <input
+                  type="color"
+                  value={stop.color}
+                  aria-label={`${label} color`}
+                  onChange={(event) => setStop(index, 'color')(event.target.value)}
+                />
+                <div className="stop-fields">
+                  <label className="stop-name">
+                    <span className="sr-only">Terrain name</span>
+                    <input
+                      type="text"
+                      value={stop.name ?? label}
+                      maxLength={28}
+                      aria-label={`${label} name`}
+                      onChange={(event) => setStop(index, 'name')(event.target.value)}
+                      onBlur={(event) =>
+                        setStop(index, 'name')(normalizeStopName(event.target.value, label))
+                      }
+                    />
+                  </label>
+                  <Slider
+                    label="Height on map"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={stop.at}
+                    onChange={setStop(index, 'at')}
+                    helpKey="planetStop"
+                    hint="0 is the lowest land or seabed. 1 is the highest peak."
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="stop-remove"
+                  aria-label={`Remove ${label}`}
+                  disabled={stops.length <= 2}
+                  onClick={() => removeStop(index)}
+                >
+                  ×
+                </button>
+              </div>
+            )
+          })}
+          <div className="layer-actions">
+            <button type="button" onClick={addStop} disabled={stops.length >= MAX_COLOR_STOPS}>
+              Add Terrain Type
+            </button>
+            <button type="button" onClick={() => onChange('planetStops')(createColorStops())}>
+              Reset colors
+            </button>
+          </div>
+        </PanelSection>
       </PanelSection>
 
       <PanelSection
-        title="Ocean"
-        note="A water sphere at the base radius plus the sea level. The ground is pushed in and out around that same radius."
+        title="Water"
+        note="Turn the ocean on or off and set how high the water sits on the planet."
+        defaultOpen={false}
       >
         <OnOff
           value={oceanOn}
-          on="Water"
-          off="Dry"
+          on="Ocean on"
+          off="No ocean"
           onChange={onChange('planetOcean')}
         />
+        <ControlHint>Hide the ocean to see the whole dry landscape.</ControlHint>
         <Slider
-          label="Sea level"
+          label="Water Level"
           min={-3}
           max={3}
           step={0.01}
           value={params.planetSeaLevel ?? 0}
           onChange={onChange('planetSeaLevel')}
           helpKey="planetSeaLevel"
+          hint="Raise to flood more land. Lower to reveal more coastline and islands."
         />
         <Slider
-          label="Resolution"
+          label="Water Smoothness"
           min={8}
           max={512}
           step={1}
@@ -666,6 +824,7 @@ function PlanetControls({ params, stats, onChange }) {
           onChange={onChange('planetOceanRes')}
           format={(value) => String(Math.round(value))}
           helpKey="planetOceanRes"
+          hint="Higher keeps the water surface smoother. Everyday use is fine around 128."
         />
         <div className="btn-row btn-row-4">
           {OCEAN_RESOLUTIONS.map((res) => (
@@ -680,7 +839,7 @@ function PlanetControls({ params, stats, onChange }) {
           ))}
         </div>
         <Slider
-          label="Clarity"
+          label="See-through Water"
           min={0}
           max={1}
           step={0.01}
@@ -688,138 +847,58 @@ function PlanetControls({ params, stats, onChange }) {
           onChange={onChange('planetClarity')}
           format={(value) => `${Math.round(value * 100)}%`}
           helpKey="planetClarity"
+          hint="Higher lets you see more of the seabed through the water."
         />
         {stats?.land != null ? (
           <p className="panel-note">
             {oceanOn
               ? `${Math.round(stats.land * 100)}% land · ${100 - Math.round(stats.land * 100)}% sea`
-              : 'No water'}
+              : 'Ocean is off'}
           </p>
         ) : null}
+
+        <PanelSection
+          nested
+          title="Water Colors"
+          note="Pick colors for deep ocean, near-shore water, and the bright edge at the beach."
+          defaultOpen={false}
+        >
+          <ColorRow
+            label="Deep Ocean"
+            helpKey="planetDeep"
+            value={params.planetDeep}
+            onChange={onChange('planetDeep')}
+            hint="Color of open water far from land."
+          />
+          <ColorRow
+            label="Shallow Water"
+            helpKey="planetShallow"
+            value={params.planetShallow}
+            onChange={onChange('planetShallow')}
+            hint="Color near the coast."
+          />
+          <ColorRow
+            label="Shore Foam"
+            helpKey="planetFoam"
+            value={params.planetFoam}
+            onChange={onChange('planetFoam')}
+            hint="Bright rim where water meets land. Near-white usually looks best."
+          />
+        </PanelSection>
       </PanelSection>
 
       <PanelSection
-        title="Ocean colors"
-        note="Blended by how far the ground is behind the water. Foam is also the ripple color, so a near-white reads best."
-      >
-        <ColorRow label="Deep" helpKey="planetDeep" value={params.planetDeep} onChange={onChange('planetDeep')} />
-        <ColorRow
-          label="Shallow"
-          helpKey="planetShallow"
-          value={params.planetShallow}
-          onChange={onChange('planetShallow')}
-        />
-        <ColorRow label="Foam" helpKey="planetFoam" value={params.planetFoam} onChange={onChange('planetFoam')} />
-      </PanelSection>
-
-      <PanelSection title="Surface" note="A gentle radial bob of the water mesh." defaultOpen={false}>
-        <Slider
-          label="Speed"
-          min={0}
-          max={3}
-          step={0.01}
-          value={params.planetWaveSpeed ?? 1}
-          onChange={onChange('planetWaveSpeed')}
-          helpKey="planetWaveSpeed"
-        />
-        <Slider
-          label="Scale"
-          min={2}
-          max={80}
-          step={0.5}
-          value={params.planetWaveScale ?? 24}
-          onChange={onChange('planetWaveScale')}
-          format={(value) => value.toFixed(1)}
-          helpKey="planetWaveScale"
-        />
-        <Slider
-          label="Height"
-          min={0}
-          max={0.3}
-          step={0.001}
-          value={params.planetWaveHeight ?? 0.03}
-          onChange={onChange('planetWaveHeight')}
-          format={(value) => value.toFixed(3)}
-          helpKey="planetWaveHeight"
-        />
-      </PanelSection>
-
-      <PanelSection title="Coastline" note="Shallow tint and the foam line at the shore." defaultOpen={false}>
-        <OnOff value={foamOn} onChange={onChange('planetFoamOn')} />
-        <Slider
-          label="Depth"
-          min={0.01}
-          max={1}
-          step={0.005}
-          value={params.planetFoamDepth ?? 0.035}
-          onChange={onChange('planetFoamDepth')}
-          format={(value) => value.toFixed(3)}
-          helpKey="planetFoamDepth"
-        />
-        <Slider
-          label="Softness"
-          min={0}
-          max={1}
-          step={0.01}
-          value={params.planetFoamSoft ?? 0.35}
-          onChange={onChange('planetFoamSoft')}
-          helpKey="planetFoamSoft"
-        />
-      </PanelSection>
-
-      <PanelSection
-        title="Ripples"
-        note="Bright lines parallel to the shore that scroll in toward land. Surface speed drives them too."
+        title="Robots"
+        note="Show or hide the walking robots. Click a robot on the planet to talk with it."
         defaultOpen={false}
-      >
-        <OnOff value={ripplesOn} onChange={onChange('planetRipplesOn')} />
-        <Slider
-          label="Width"
-          min={0.02}
-          max={0.6}
-          step={0.005}
-          value={params.planetRippleWidth ?? 0.05}
-          onChange={onChange('planetRippleWidth')}
-          format={(value) => value.toFixed(3)}
-          helpKey="planetRippleWidth"
-        />
-        <Slider
-          label="Distance"
-          min={0.05}
-          max={3}
-          step={0.01}
-          value={params.planetRippleDistance ?? 0.3}
-          onChange={onChange('planetRippleDistance')}
-          helpKey="planetRippleDistance"
-        />
-      </PanelSection>
-
-      <PanelSection
-        title="Agent"
-        note="Scout, Nova, Atlas and Ember all roam the planet at once, each with its own pace and personality. Click any of them to talk or inspect it. The one selected here is the one the camera, state, emotes and expressions follow. House walls, tree trunks, and cars are solid."
       >
         <OnOff
           value={params.planetAgent !== false}
           onChange={onChange('planetAgent')}
-          on="Show"
-          off="Hide"
+          on="Show robots"
+          off="Hide robots"
         />
-        <p className="panel-note">Selected companion</p>
-        <div className="btn-row companion-choices">
-          {AGENT_DESIGNS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={(params.planetAgentDesign ?? 'scout') === item.id}
-              className={(params.planetAgentDesign ?? 'scout') === item.id ? 'is-on' : ''}
-              onClick={() => onChange('planetAgentDesign')(item.id)}
-            >
-              <span style={{ color: item.color }}>●</span> {item.name}
-            </button>
-          ))}
-        </div>
-        <p className="panel-note">{agentDesign(params.planetAgentDesign).description}</p>
-        <p className="panel-note">State</p>
+        <p className="panel-note">What the focused robot is doing</p>
         <div className="btn-row">
           {AGENT_MODES.map((item) => (
             <button
@@ -832,7 +911,7 @@ function PlanetControls({ params, stats, onChange }) {
             </button>
           ))}
         </div>
-        <p className="panel-note">Emotes</p>
+        <p className="panel-note">Quick reactions</p>
         <div className="btn-row">
           {AGENT_EMOTES.map((name) => (
             <button
@@ -857,29 +936,29 @@ function PlanetControls({ params, stats, onChange }) {
             </button>
           ))}
         </div>
-        <p className="panel-note">Wander on its own (random stops and emotes)</p>
+        <p className="panel-note">Let robots wander on their own</p>
         <OnOff value={params.planetAgentAuto !== false} onChange={onChange('planetAgentAuto')} />
-        <p className="panel-note">Chatter: companions chat, mutter and think in bubbles</p>
-        <OnOff value={params.planetAgentChatter !== false} onChange={onChange('planetAgentChatter')} />
         <Slider
-          label="Size"
+          label="Robot Size"
           min={0.2}
           max={2}
           step={0.05}
           value={params.planetAgentSize ?? 0.5}
           onChange={onChange('planetAgentSize')}
           helpKey="planetAgentSize"
+          hint="How tall the robots are compared with houses and trees."
         />
         <Slider
-          label="Speed"
+          label="Walk Speed"
           min={0.2}
           max={3}
           step={0.05}
           value={params.planetAgentSpeed ?? 1}
           onChange={onChange('planetAgentSpeed')}
           helpKey="planetAgentSpeed"
+          hint="How quickly robots walk around the planet."
         />
-        <p className="panel-note">Expressions</p>
+        <p className="panel-note">Face expressions</p>
         {AGENT_EXPRESSIONS.map((item) => (
           <Slider
             key={item.key}
@@ -894,12 +973,18 @@ function PlanetControls({ params, stats, onChange }) {
       </PanelSection>
 
       <PanelSection
-        title="Town"
-        note="Messenger is the look. The rule is ours: trees and land cottages only stand on dry land, mountain cabins need high stable ground, and water houses stand on stilts in shallow water. Roads stay out of the water."
+        title="Towns & Roads"
+        note="Place towns, roads, houses, and trees on dry land. Roads never cross the ocean."
+        defaultOpen={false}
       >
-        <OnOff value={params.planetRoads !== false} onChange={onChange('planetRoads')} />
+        <OnOff
+          value={params.planetRoads !== false}
+          on="Show roads"
+          off="Hide roads"
+          onChange={onChange('planetRoads')}
+        />
         <Slider
-          label="Towns"
+          label="Number of Towns"
           min={2}
           max={16}
           step={1}
@@ -907,15 +992,17 @@ function PlanetControls({ params, stats, onChange }) {
           onChange={onChange('planetTowns')}
           format={(value) => String(Math.round(value))}
           helpKey="planetTowns"
+          hint="How many towns appear on land."
         />
         <Slider
-          label="Road width"
+          label="Road Width"
           min={0.2}
           max={1}
           step={0.05}
           value={params.planetRoadWidth ?? 0.4}
           onChange={onChange('planetRoadWidth')}
           helpKey="planetRoadWidth"
+          hint="How wide the roads look."
         />
         <Slider
           label="Houses"
@@ -925,15 +1012,17 @@ function PlanetControls({ params, stats, onChange }) {
           value={params.planetHouses ?? 0.6}
           onChange={onChange('planetHouses')}
           helpKey="planetHouses"
+          hint="How many houses fill each town. Zero removes them."
         />
         <Slider
-          label="Lamps"
+          label="Street Lamps"
           min={0}
           max={1}
           step={0.05}
           value={params.planetLamps ?? 0.6}
           onChange={onChange('planetLamps')}
           helpKey="planetLamps"
+          hint="How many lamps line the roads."
         />
         <Slider
           label="Trees"
@@ -943,6 +1032,7 @@ function PlanetControls({ params, stats, onChange }) {
           value={params.planetTrees ?? 0.5}
           onChange={onChange('planetTrees')}
           helpKey="planetTrees"
+          hint="How many trees grow away from roads and houses."
         />
         <Slider
           label="Cars"
@@ -953,613 +1043,142 @@ function PlanetControls({ params, stats, onChange }) {
           onChange={onChange('planetCars')}
           format={(value) => String(Math.round(value))}
           helpKey="planetCars"
+          hint="How many cars drive along the roads."
         />
         <p className="debug-line">
-          Seed {params.planetTownSeed ?? 1}
+          Layout {params.planetTownSeed ?? 1}
           {params.seedLock !== false ? ' · locked' : ' · unlocked'}
         </p>
+        <ControlHint>
+          Lock keeps the same town layout. Unlock and press New town layout for a fresh arrangement.
+        </ControlHint>
         <div className="btn-row">
           <button
             type="button"
             className={params.seedLock !== false ? 'is-on' : ''}
             onClick={() => onChange('seedLock')(params.seedLock === false)}
           >
-            Lock seed
+            Lock layout
           </button>
           <button
             type="button"
             disabled={params.seedLock !== false}
             onClick={() => onChange('planetTownSeed')(((params.planetTownSeed ?? 1) % 9999) + 1)}
           >
-            Reroll town
+            New town layout
           </button>
         </div>
       </PanelSection>
-    </>
-  )
-}
 
-/** One line about the GLB houses: how many of each, and anything missing or unplaceable. */
-function houseModelLine(stats) {
-  const status = stats.modelStatus ?? 'loading'
-  if (status === 'loading') return 'house models loading…'
-  const missing = stats.modelMissing ?? []
-  const counts = `${stats.landHouses ?? 0} land · ${stats.waterHouses ?? 0} water · ${stats.mountainHouses ?? 0} mountain`
-  if (status === 'failed') return 'House models failed to load. Check the console for the file names.'
-  const notes = []
-  if (missing.length) notes.push(`failed to load: ${missing.join(', ')}`)
-  const loaded = (kind) => !missing.includes(kind)
-  if (loaded('water') && (stats.waterHouses ?? 0) === 0) notes.push('no suitable shallow water')
-  if (loaded('mountain') && (stats.mountainHouses ?? 0) === 0) notes.push('no suitable mountain terrain')
-  return notes.length ? `${counts} · ${notes.join(' · ')}` : counts
-}
+      <InfrastructurePanel params={params} onChange={onChange} />
 
-function formatPct(value) {
-  if (value == null || Number.isNaN(value)) return '…'
-  return `${Math.round(value * 100)}%`
-}
-
-function DebugPanel({ params, stats, onChange, onPatch, onHide }) {
-  const debug = params.debug ?? createDebugParams()
-  const setFlag = (key) => () => onChange('debug')({ ...debug, [key]: !debug[key] })
-  const playLayer = (id) => () => {
-    const off = debug[id] === true
-    onChange('debug')({
-      ...createDebugParams(),
-      hideOcean: debug.hideOcean === true,
-      hideTown: debug.hideTown === true,
-      hideInk: debug.hideInk === true,
-      hideAgent: debug.hideAgent === true,
-      [id]: !off,
-    })
-  }
-  const hover = stats?.hover
-  const mesh = params.planetMesh === 'cube' ? 'Cube' : 'UV rings'
-
-  return (
-    <aside className="debug-panel panel-frame" aria-label="Planet debug">
-      <div className="panel-head">
-        <h2>Debug</h2>
-        <button type="button" className="panel-hide" onClick={onHide}>
-          Hide
-        </button>
-      </div>
-      <div className="panel-body">
-        <p className="debug-now">{debugNow(debug)}</p>
-        {DEBUG_GROUPS.map((group) => (
-          <div key={group.id}>
-            <p className="panel-note">{group.title}</p>
-            <p className="panel-note debug-help">{group.note}</p>
-            <div className="btn-row">
-              {group.tools.map((tool) => (
-                <button
-                  key={tool.id}
-                  type="button"
-                  className={debug[tool.id] ? 'is-on' : ''}
-                  title={tool.see}
-                  onClick={playLayer(tool.id)}
-                >
-                  {tool.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-        {debug.land ? (
-          <p className="panel-note debug-legend">
-            <span>
-              <i className="debug-swatch is-land" />
-              dry
-            </span>
-            <span>
-              <i className="debug-swatch is-shore" />
-              shore
-            </span>
-            <span>
-              <i className="debug-swatch is-water" />
-              water
-            </span>
-          </p>
-        ) : null}
-        {debug.elev ? (
-          <p className="panel-note debug-legend">
-            <span>
-              <i className="debug-swatch is-elev-low" />
-              low
-            </span>
-            <span>
-              <i className="debug-swatch is-elev-mid" />
-              mid
-            </span>
-            <span>
-              <i className="debug-swatch is-elev-high" />
-              high
-            </span>
-          </p>
-        ) : null}
-        {debug.sites ? (
-          <p className="panel-note debug-legend">
-            <span>
-              <i className="debug-swatch is-house" />
-              house
-            </span>
-            <span>
-              <i className="debug-swatch is-tree" />
-              tree
-            </span>
-            <span>
-              <i className="debug-swatch is-lamp" />
-              lamp
-            </span>
-          </p>
-        ) : null}
-        {debug.graph ? (
-          <p className="panel-note debug-legend">
-            <span>
-              <i className="debug-swatch is-road" />
-              path
-            </span>
-            <span>
-              <i className="debug-swatch is-town" />
-              town
-            </span>
-            <span>
-              <i className="debug-swatch is-unused" />
-              unused seed
-            </span>
-          </p>
-        ) : null}
-        {debug.refuse ? (
-          <p className="panel-note debug-legend">
-            <span>
-              <i className="debug-swatch is-water" />
-              water
-            </span>
-            <span>
-              <i className="debug-swatch is-road" />
-              road
-            </span>
-            <span>
-              <i className="debug-swatch is-crowd" />
-              crowd
-            </span>
-            <span>
-              <i className="debug-swatch is-far" />
-              far
-            </span>
-          </p>
-        ) : null}
-        {debug.agent ? (
-          <p className="panel-note debug-legend">
-            <span>
-              <i className="debug-swatch is-agent" />
-              capsule
-            </span>
-            <span>
-              <i className="debug-swatch is-heading" />
-              heading
-            </span>
-          </p>
-        ) : null}
-        <p className="panel-note">Hide</p>
-        <div className="btn-row">
-          <button
-            type="button"
-            className={debug.hideOcean ? 'is-on' : ''}
-            onClick={setFlag('hideOcean')}
-          >
-            Ocean
-          </button>
-          <button
-            type="button"
-            className={debug.hideTown ? 'is-on' : ''}
-            onClick={setFlag('hideTown')}
-          >
-            Town
-          </button>
-          <button
-            type="button"
-            className={debug.hideInk ? 'is-on' : ''}
-            onClick={setFlag('hideInk')}
-          >
-            Ink
-          </button>
-          <button
-            type="button"
-            className={debug.hideAgent ? 'is-on' : ''}
-            onClick={setFlag('hideAgent')}
-          >
-            Agent
-          </button>
-        </div>
-        <div className="layer-actions">
-          <button type="button" onClick={() => onChange('debug')(createDebugParams())}>
-            Clear overlays
-          </button>
-        </div>
-        <p className="panel-note">How it is built</p>
-        <ol className="debug-report">
-          {worldBuildReport(params, stats).map((step, index) => (
-            <li key={`${index}-${step.title}`} className={step.state === 'ok' ? undefined : `is-${step.state}`}>
-              <strong>{step.title}</strong>
-              <span>{step.detail}</span>
-            </li>
-          ))}
-        </ol>
-        <p className="panel-note">Process film</p>
-        <div className="btn-row">
-          <button
-            type="button"
-            className={params.processOn ? 'is-on' : ''}
-            onClick={() =>
-              onPatch({
-                processOn: !params.processOn,
-                processPaused: false,
-                processRecord: false,
-                processSeek: params.processOn ? params.processSeek : { id: Date.now(), time: 0 },
-              })
-            }
-          >
-            {params.processOn ? 'Stop process' : 'Play process'}
-          </button>
-        </div>
-        <p className="panel-note">What is still hard</p>
-        <ul className="debug-challenges">
-          {debugChallenges(params, stats).map((item) => (
-            <li key={item.id} className={`is-${item.kind}`}>
-              <strong>{item.title}</strong>
-              <span>{item.detail}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="panel-note">Mesh</p>
-        <p className="debug-line">
-          {mesh} · {Math.round(params.planetDetail ?? 64)}
-          {stats
-            ? ` · ${stats.vertices.toLocaleString()} v · ${stats.triangles.toLocaleString()} t · ${stats.ms} ms`
-            : ' · …'}
-        </p>
-        <p className="debug-line">
-          land {formatPct(stats?.land)} · sea {stats?.sea != null ? stats.sea.toFixed(2) : '…'}
-        </p>
-        <p className="panel-note">Town</p>
-        <p className="debug-line">
-          seed {params.planetTownSeed ?? 1}
-          {params.seedLock !== false ? ' · locked' : ' · unlocked'}
-        </p>
-        <p className="debug-line">
-          {stats
-            ? `${stats.towns ?? 0} towns · ${stats.roads ?? 0} roads · ${stats.houses ?? 0} houses · ${stats.refused ?? 0} refused · ${stats.trees ?? 0} trees · ${stats.lamps ?? 0} lamps`
-            : '…'}
-        </p>
-        {stats ? (
-          <p className="debug-line" data-testid="house-models">
-            {houseModelLine(stats)}
-          </p>
-        ) : null}
-        <p className="panel-note">Agent</p>
-        {stats?.agent ? (
-          <p className="debug-line">
-            {stats.agent.moving ? 'walk' : 'idle'}
-            {stats.agent.stuck > 0 ? ` · stuck ${stats.agent.stuck}` : ''}
-            {stats.agent.place ? ` · ${stats.agent.place}` : ''}
-            {` · ${stats.agent.zone} · Δ ${stats.agent.delta >= 0 ? '+' : ''}${stats.agent.delta.toFixed(2)}`}
-            {` · ${stats.agent.lat.toFixed(1)}° / ${stats.agent.lon.toFixed(1)}°`}
-          </p>
-        ) : (
-          <p className="debug-line">Robot is off, or still loading.</p>
-        )}
-        <p className="panel-note">Hover</p>
-        {hover ? (
-          <p className="debug-line">
-            {hover.zone} · Δ {hover.delta >= 0 ? '+' : ''}
-            {hover.delta.toFixed(2)} · r {hover.radius.toFixed(2)}
-            {hover.elev == null ? '' : ` · elev ${hover.elev.toFixed(2)}`} · {hover.lat.toFixed(1)}° /{' '}
-            {hover.lon.toFixed(1)}°
-          </p>
-        ) : (
-          <p className="debug-line">Move over the ground for a sample.</p>
-        )}
-      </div>
-    </aside>
-  )
-}
-
-function SkinControls({ params, stats, onChange, onPatch }) {
-  const pose = partPose(params.skinPose, params.skinPart)
-  const setPose = (axis, value) => {
-    onChange('skinPose')({
-      ...(params.skinPose ?? {}),
-      [params.skinPart]: { ...pose, [axis]: value },
-    })
-  }
-  const locked = params.seedLock !== false
-  const tape = stats?.tape ?? 0
-  const duration = stats?.duration ?? 0
-  return (
-    <>
       <PanelSection
-        title="Time"
-        note="A video clock. Pause, step one frame (1/30 s), or slow the rate. Record captures each tick so you can scrub cause and effect."
-      >
-        <div className="btn-row">
-          <button
-            type="button"
-            className={!params.skinPaused ? 'is-on' : ''}
-            onClick={() => onChange('skinPaused')(false)}
-          >
-            Play
-          </button>
-          <button
-            type="button"
-            className={params.skinPaused ? 'is-on' : ''}
-            onClick={() => onChange('skinPaused')(true)}
-          >
-            Pause
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onPatch({
-                skinPaused: true,
-                skinStep: { id: Date.now(), dir: -1 },
-              })
-            }
-          >
-            ◀ Frame
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onPatch({
-                skinPaused: true,
-                skinStep: { id: Date.now(), dir: 1 },
-              })
-            }
-          >
-            Frame ▶
-          </button>
-        </div>
-        <Slider
-          label="Rate"
-          min={0.05}
-          max={2}
-          step={0.05}
-          value={params.skinRate ?? 1}
-          onChange={onChange('skinRate')}
-          format={(value) => `${value.toFixed(2)}×`}
-          helpKey="skinRate"
-        />
-        <Slider
-          label="Clip"
-          min={0}
-          max={Math.max(0.01, duration)}
-          step={1 / 30}
-          value={Math.min(stats?.time ?? 0, duration)}
-          onChange={(time) =>
-            onPatch({
-              skinPaused: true,
-              skinReplay: false,
-              skinSeek: { id: Date.now(), time },
-            })
-          }
-          format={(value) => formatSkinTime(value)}
-          helpKey="skinClipTime"
-        />
-        <p className="panel-note">Tape</p>
-        <div className="btn-row">
-          <button
-            type="button"
-            className={params.skinRecord ? 'is-on' : ''}
-            onClick={() =>
-              onPatch({
-                skinRecord: !params.skinRecord,
-                skinReplay: false,
-                skinPaused: params.skinRecord ? params.skinPaused : false,
-              })
-            }
-          >
-            {params.skinRecord ? 'Recording' : 'Record'}
-          </button>
-          <button
-            type="button"
-            className={params.skinReplay ? 'is-on' : ''}
-            disabled={tape < 1}
-            onClick={() =>
-              onPatch({
-                skinReplay: !params.skinReplay,
-                skinRecord: false,
-                skinPaused: false,
-                skinPlayhead: { id: Date.now(), frame: 0 },
-              })
-            }
-          >
-            Replay
-          </button>
-          <button
-            type="button"
-            disabled={tape < 1}
-            onClick={() =>
-              onPatch({
-                skinReplay: false,
-                skinRecord: false,
-                skinTapeClear: { id: Date.now() },
-              })
-            }
-          >
-            Clear
-          </button>
-        </div>
-        <Slider
-          label="Scrub"
-          min={0}
-          max={Math.max(1, tape - 1)}
-          step={1}
-          value={Math.min(stats?.playhead ?? 0, Math.max(0, tape - 1))}
-          onChange={(frame) =>
-            onPatch({
-              skinPaused: true,
-              skinReplay: true,
-              skinRecord: false,
-              skinPlayhead: { id: Date.now(), frame },
-            })
-          }
-          format={(value) => (tape ? `${Math.round(value) + 1} / ${tape}` : 'empty')}
-          helpKey="skinScrub"
-        />
-        <p className="debug-line">
-          {stats
-            ? `${stats.clip ?? '…'} · ${formatSkinTime(stats.time ?? 0)} / ${formatSkinTime(duration)} · ${stats.bones ?? 0} bones${
-                stats.recording ? ' · rec' : ''
-              }${stats.replaying ? ' · replay' : ''}`
-            : 'Loading the robot…'}
-        </p>
-      </PanelSection>
-      <PanelSection
-        title="Seed"
-        note="Lock the number so a bug or a generated town can be reproduced exactly. Unlock only when you want a new roll."
-      >
-        <p className="debug-line">
-          Run {params.skinSeed ?? 1} · Town {params.planetTownSeed ?? 1}
-          {locked ? ' · locked' : ' · unlocked'}
-        </p>
-        <div className="btn-row">
-          <button
-            type="button"
-            className={locked ? 'is-on' : ''}
-            onClick={() => onChange('seedLock')(!locked)}
-          >
-            Lock
-          </button>
-          <button
-            type="button"
-            disabled={locked}
-            onClick={() =>
-              onPatch({
-                skinSeed: ((params.skinSeed ?? 1) % 9999) + 1,
-                planetTownSeed: ((params.planetTownSeed ?? 1) % 9999) + 1,
-              })
-            }
-          >
-            Roll
-          </button>
-        </div>
-      </PanelSection>
-      <PanelSection
-        title="Skinning"
-        note="Same robot as three.js skinning + morph. Clips move the bones. You can add a turn on top. Pause to pose."
-      >
-        <p className="panel-note">Draw</p>
-        <div className="btn-row">
-          <button
-            type="button"
-            className={params.skinSkeleton !== false ? 'is-on' : ''}
-            onClick={() => onChange('skinSkeleton')(params.skinSkeleton === false)}
-          >
-            Skeleton
-          </button>
-          <button
-            type="button"
-            className={params.skinMesh !== false ? 'is-on' : ''}
-            onClick={() => onChange('skinMesh')(params.skinMesh === false)}
-          >
-            Mesh
-          </button>
-        </div>
-      </PanelSection>
-      <PanelSection title="States" note="Looping clips, except Sit / Stand / Death hold the last frame.">
-        <div className="btn-row">
-          {SKIN_STATES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={(params.skinClip ?? 'Walking') === item.id ? 'is-on' : ''}
-              onClick={() => onChange('skinClip')(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <p className="panel-note">Emotes (play once, then back)</p>
-        <div className="btn-row">
-          {SKIN_EMOTES.map((name) => (
-            <button
-              key={name}
-              type="button"
-              onClick={() => onChange('skinEmote')({ name, id: Date.now() })}
-            >
-              {name === 'ThumbsUp' ? 'Thumbs up' : name}
-            </button>
-          ))}
-        </div>
-      </PanelSection>
-      <PanelSection title="Body" note="Pick a joint, then turn it. The extra rotation sits on top of the clip. A yellow mark sits on the selected bone.">
-        <div className="btn-row">
-          {SKIN_PARTS.map((part) => (
-            <button
-              key={part.id}
-              type="button"
-              className={(params.skinPart ?? 'head') === part.id ? 'is-on' : ''}
-              onClick={() => onChange('skinPart')(part.id)}
-            >
-              {part.label}
-            </button>
-          ))}
-        </div>
-        <Slider
-          label="Bend X"
-          min={-120}
-          max={120}
-          step={1}
-          value={pose.x}
-          onChange={(value) => setPose('x', value)}
-          format={(value) => `${Math.round(value)}°`}
-          helpKey="skinBend"
-        />
-        <Slider
-          label="Turn Y"
-          min={-120}
-          max={120}
-          step={1}
-          value={pose.y}
-          onChange={(value) => setPose('y', value)}
-          format={(value) => `${Math.round(value)}°`}
-          helpKey="skinBend"
-        />
-        <Slider
-          label="Roll Z"
-          min={-120}
-          max={120}
-          step={1}
-          value={pose.z}
-          onChange={(value) => setPose('z', value)}
-          format={(value) => `${Math.round(value)}°`}
-          helpKey="skinBend"
-        />
-        <div className="layer-actions">
-          <button type="button" onClick={() => onChange('skinPose')({})}>
-            Reset pose
-          </button>
-        </div>
-      </PanelSection>
-      <PanelSection
-        title="Face morphs"
-        note="These are not bones. They slide vertices on Head_4, the same sliders as the three.js example."
+        title="Daylight"
+        note="The sun stays still while the planet turns. Time of day swings it around, so one side is always night."
         defaultOpen={false}
       >
-        {SKIN_EXPRESSIONS.map((item) => (
-          <Slider
-            key={item.key}
-            label={item.label}
-            min={0}
-            max={1}
-            step={0.01}
-            value={params[item.key] ?? 0}
-            onChange={onChange(item.key)}
+        <Slider
+          label="Time of Day"
+          min={0}
+          max={24}
+          step={0.05}
+          value={params.timeOfDay}
+          onChange={onChange('timeOfDay')}
+          format={formatClock}
+          hint="Move from midnight to noon and back around the clock."
+        />
+        <Select
+          label="Weather"
+          value={params.weather}
+          onChange={onChange('weather')}
+          options={WEATHER_OPS}
+        />
+        <ControlHint>Pick clear skies, rain, fog, and more for the planet mood.</ControlHint>
+      </PanelSection>
+
+      <WorldInspectorPanel params={params} onChange={onChange} />
+    </>
+  )
+}
+
+function InspectorButton({ label, active, onClick, tone }) {
+  return (
+    <button
+      type="button"
+      className={`inspector-btn${active ? ' is-on' : ''}${tone ? ` is-${tone}` : ''}`}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  )
+}
+
+function WorldInspectorPanel({ params, onChange }) {
+  const debug = params.debug ?? createDebugParams()
+  const setFlag = (key) => () => onChange('debug')({ ...debug, [key]: !debug[key] })
+  const clearTrails = () =>
+    onChange('debug')({
+      ...debug,
+      clearTrailsAt: Date.now(),
+    })
+
+  return (
+    <PanelSection title="World Inspector" note="Look closer at the planet." defaultOpen={false}>
+      <p className="panel-note">View</p>
+      <div className="inspector-grid">
+        {INSPECTOR_VIEW.map((tool) => (
+          <InspectorButton
+            key={tool.id}
+            label={tool.label}
+            active={debug[tool.id] === true}
+            onClick={setFlag(tool.id)}
           />
         ))}
-      </PanelSection>
-    </>
+      </div>
+
+      <p className="panel-note">Visibility</p>
+      <div className="inspector-grid">
+        {INSPECTOR_VISIBILITY.map((tool) => (
+          <InspectorButton
+            key={tool.id}
+            label={tool.label}
+            active={debug[tool.id] === true}
+            onClick={setFlag(tool.id)}
+          />
+        ))}
+      </div>
+
+      <p className="panel-note">Movement Trails</p>
+      <div className="inspector-grid">
+        <InspectorButton
+          label="Agent Trails"
+          active={debug.agentTrails === true}
+          tone="agent-trail"
+          onClick={setFlag('agentTrails')}
+        />
+        <InspectorButton
+          label="Villager Trails"
+          active={debug.villagerTrails === true}
+          tone="villager-trail"
+          onClick={setFlag('villagerTrails')}
+        />
+      </div>
+      <div className="inspector-grid is-single">
+        <InspectorButton label="Clear Trails" active={false} onClick={clearTrails} />
+      </div>
+
+      <p className="panel-note">Maps</p>
+      <div className="inspector-grid">
+        {INSPECTOR_MAPS.map((tool) => (
+          <InspectorButton
+            key={tool.id}
+            label={tool.label}
+            active={debug[tool.id] === true}
+            onClick={setFlag(tool.id)}
+          />
+        ))}
+      </div>
+    </PanelSection>
   )
 }
 
@@ -1572,7 +1191,6 @@ function World({ user, onLeaveGuest }) {
       Object.entries(initialParams.scatter).map(([id, value]) => [id, { ...value }]),
     ),
     debug: { ...initialParams.debug },
-    skinPose: { ...(initialParams.skinPose ?? {}) },
   })
   const [params, setParams] = useState(initialParams)
   const [selected, setSelected] = useState(0)
@@ -1580,26 +1198,81 @@ function World({ user, onLeaveGuest }) {
   const [scatterStats, setScatterStats] = useState(null)
   const [breakStats, setBreakStats] = useState(null)
   const [planetStats, setPlanetStats] = useState(null)
-  const [skinStats, setSkinStats] = useState(null)
   const [view, setView] = useState(() =>
     typeof window !== 'undefined' ? viewFromHash(window.location.hash) : 'planet',
   )
   const [panels, setPanels] = useState({ controls: false, noise: false, debug: false, process: false })
+  const [controlsWidth, setControlsWidth] = useState(() => {
+    if (typeof window === 'undefined') return 320
+    return Math.round(Math.min(420, Math.max(260, window.innerWidth * 0.25)))
+  })
+  const [controlsResizing, setControlsResizing] = useState(false)
+  const controlsResizeRef = useRef({ active: false, pointerId: null, startX: 0, startW: 220 })
   const [talkOpen, setTalkOpen] = useState(false)
   const [lookOpen, setLookOpen] = useState(false)
   const [ufoOpen, setUfoOpen] = useState(false)
   const [inspectOn, setInspectOn] = useState(false)
-  const [manhattan, setManhattan] = useState(() => manhattanEnv.snapshot())
   const debugOpenRef = useRef(false)
   const talkOpenRef = useRef(false)
-  const companionApiRef = useRef(null)
   const ufoOpenRef = useRef(false)
   const inspectOnRef = useRef(false)
-  debugOpenRef.current = view === 'planet' && panels.debug
+  debugOpenRef.current = view === 'planet' && panels.controls
   talkOpenRef.current = view === 'planet' && (talkOpen || lookOpen)
   ufoOpenRef.current = view === 'planet' && ufoOpen
   inspectOnRef.current = view === 'planet' && inspectOn
   const togglePanel = (key) => setPanels((current) => ({ ...current, [key]: !current[key] }))
+
+  const clampControlsWidth = (width) => {
+    const inset = 16
+    const max = Math.min(420, Math.max(280, window.innerWidth - inset * 2 - 48))
+    return Math.round(Math.min(max, Math.max(260, width)))
+  }
+
+  const onControlsResizePointerDown = (event) => {
+    if (event.button != null && event.button !== 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    const handle = event.currentTarget
+    handle.setPointerCapture(event.pointerId)
+    controlsResizeRef.current = {
+      active: true,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startW: controlsWidth,
+    }
+    setControlsResizing(true)
+  }
+
+  const onControlsResizePointerMove = (event) => {
+    const drag = controlsResizeRef.current
+    if (!drag.active || drag.pointerId !== event.pointerId) return
+    // Dragging the left edge leftward expands the right-anchored panel.
+    const next = drag.startW + (drag.startX - event.clientX)
+    setControlsWidth(clampControlsWidth(next))
+  }
+
+  const onControlsResizePointerUp = (event) => {
+    const drag = controlsResizeRef.current
+    if (!drag.active || drag.pointerId !== event.pointerId) return
+    drag.active = false
+    drag.pointerId = null
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    } catch {
+      /* already released */
+    }
+    setControlsResizing(false)
+  }
+
+  useEffect(() => {
+    if (!controlsResizing) return undefined
+    const previous = document.body.style.userSelect
+    document.body.style.userSelect = 'none'
+    return () => {
+      document.body.style.userSelect = previous
+    }
+  }, [controlsResizing])
+
   const goView = (id) => {
     if (typeof window === 'undefined') return
     if (window.location.hash.replace(/^#/, '') === id) {
@@ -1615,48 +1288,8 @@ function World({ user, onLeaveGuest }) {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  // Shared Live Manhattan clock / weather. One subscription for the sky and the robots.
   useEffect(() => {
-    manhattanEnv.start()
-    if (import.meta.env.DEV) {
-      window.__manhattanEnv = manhattanEnv
-      window.__companionApi = companionApiRef
-    }
-    const unsub = manhattanEnv.subscribe((snap) => {
-      setManhattan(snap)
-      // Mirror the shared Manhattan sample into params so the sky and robots stay aligned.
-      // Robots read the same singleton and never fetch weather themselves.
-      const current = paramsRef.current
-      if (
-        current.weather === snap.weather &&
-        Math.abs((current.timeOfDay ?? 0) - snap.hour) < 0.02 &&
-        current.manhattanWindy === snap.windy &&
-        current.manhattanMode === snap.mode
-      ) {
-        return
-      }
-      const next = {
-        ...current,
-        weather: snap.weather,
-        timeOfDay: snap.hour,
-        manhattanWindy: snap.windy,
-        manhattanMode: snap.mode,
-      }
-      paramsRef.current = next
-      setParams(next)
-    })
-    return () => {
-      unsub()
-      manhattanEnv.stop()
-      if (import.meta.env.DEV) {
-        if (window.__manhattanEnv === manhattanEnv) delete window.__manhattanEnv
-        if (window.__companionApi === companionApiRef) delete window.__companionApi
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    if (view === 'break' || view === 'skin') setPanels((current) => ({ ...current, controls: true }))
+    if (view === 'break') setPanels((current) => ({ ...current, controls: true }))
     if (view !== 'planet') {
       setTalkOpen(false)
       setLookOpen(false)
@@ -1764,6 +1397,25 @@ function World({ user, onLeaveGuest }) {
     setSelected(nextIndex)
   }
 
+  const moveLayer = (index, dir) => {
+    const next = index + dir
+    if (next < 0 || next >= params.layers.length) return
+    const layers = params.layers.slice()
+    const swap = layers[index]
+    layers[index] = layers[next]
+    layers[next] = swap
+    commit({ ...params, layers })
+    if (selected === index) setSelected(next)
+    else if (selected === next) setSelected(index)
+  }
+
+  const toggleLayer = (index) => {
+    const layers = params.layers.map((layer, i) =>
+      i === index ? { ...layer, enabled: layer.enabled === false } : layer,
+    )
+    commit({ ...params, layers })
+  }
+
   const updateSolid = (key) => (next) => {
     const csgSolids = params.csgSolids.map((solid, index) =>
       index === selected ? { ...solid, [key]: next } : solid,
@@ -1797,29 +1449,12 @@ function World({ user, onLeaveGuest }) {
     setSelected(nextIndex)
   }
 
-  const layer = params.layers[selected] ?? params.layers[0]
-  const shapeOp = getShapeOp(layer.shape)
-  const noiseEq = getNoiseEquation(layer.equation)
   const solids = params.csgSolids ?? []
   const solid = solids[selected] ?? solids[0]
   const densityShape = getDensityShape(solid?.shape)
   const csgOp = getCsgOp(solid?.op)
   const weatherLabel =
     WEATHER_OPS.find((item) => item.id === params.weather)?.label ?? params.weather
-  const manhattanLabel =
-    manhattan.mode === 'preview'
-      ? 'Preview'
-      : manhattan.status === 'ready'
-        ? 'Live NYC'
-        : manhattan.status === 'stale'
-          ? 'Stale NYC'
-          : manhattan.status === 'unavailable'
-            ? 'NYC offline'
-            : 'NYC…'
-  const layerOptions = params.layers.map((item, index) => ({
-    id: String(index),
-    label: `${index + 1} · ${item.name}`,
-  }))
   const solidOptions = solids.map((item, index) => ({
     id: String(index),
     label: `${index + 1} · ${item.name}`,
@@ -1828,12 +1463,12 @@ function World({ user, onLeaveGuest }) {
   const title =
     view === 'planet'
       ? 'Planet'
-      : view === 'skin'
-      ? 'Skinning'
       : view === 'break'
       ? 'Deconstruction'
       : view === 'robots'
-      ? 'Robot agent series'
+      ? 'Agent Series'
+      : view === 'villagers'
+      ? 'Villager Series'
       : view === 'voxel'
       ? 'Voxel terrain'
       : view === 'csg'
@@ -1847,13 +1482,13 @@ function World({ user, onLeaveGuest }) {
         ? 'Process film · Pause, scrub, or Record a 3:30 WebM of this world’s pipeline.'
         : inspectOn
         ? 'Inspect on · Click an entity for transform, state, and components. Space leaves inspect.'
-        : 'Drag to turn · Click any of the four robots to talk. Click the UFO over the ocean. Space inspects. Process plays the build film.'
-      : view === 'skin'
-      ? 'Pause, step a frame, or record a tape and scrub it. Lock the seed so the same town rolls again.'
+        : 'Drag to turn · Click the robot to talk. Click the UFO over the ocean. Space inspects. Process plays the build film.'
       : view === 'break'
       ? 'Click a column or a limb · Gust and quake load the joints until they snap'
       : view === 'robots'
-      ? 'Drag to orbit · Scroll to zoom · Click a robot to select it. Sync the crew to move all four together.'
+      ? 'Drag to orbit · Pick a robot, play moves and gestures, sync the crew.'
+      : view === 'villagers'
+      ? 'Pick a resident · Inspect house, family, and activity · Locate them on the planet.'
       : view === 'voxel'
       ? 'Drag to orbit · Cubes stack to the noise height'
       : view === 'csg'
@@ -1863,7 +1498,10 @@ function World({ user, onLeaveGuest }) {
           : 'Drag to orbit · Plants and mills follow the slope and the shore'
 
   return (
-    <div className="app">
+    <div
+      className={`app${controlsResizing ? ' is-panel-resizing' : ''}`}
+      style={{ '--panel-width': `${controlsWidth}px` }}
+    >
       <Suspense fallback={<p className="scene-loading">Loading the terrain…</p>}>
         {view === 'planet' ? (
           <PlanetCanvas
@@ -1872,13 +1510,8 @@ function World({ user, onLeaveGuest }) {
             talkOpenRef={talkOpenRef}
             ufoOpenRef={ufoOpenRef}
             inspectOnRef={inspectOnRef}
-            companionApiRef={companionApiRef}
-            onTalk={(open, who) => {
+            onTalk={(open) => {
               if (open) {
-                // Clicking a companion selects it, so the camera, talk panel and controls follow it.
-                if (who && who !== paramsRef.current.planetAgentDesign) {
-                  commit({ ...paramsRef.current, planetAgentDesign: who })
-                }
                 setUfoOpen(false)
                 setLookOpen(false)
                 setTalkOpen(true)
@@ -1907,12 +1540,12 @@ function World({ user, onLeaveGuest }) {
             onStats={setPlanetStats}
             onProcess={(partial) => commit({ ...paramsRef.current, ...partial })}
           />
-        ) : view === 'skin' ? (
-          <SkinCanvas paramsRef={paramsRef} onStats={setSkinStats} />
         ) : view === 'break' ? (
           <DeconstructCanvas paramsRef={paramsRef} onStats={setBreakStats} />
         ) : view === 'robots' ? (
           <RobotsShowcase />
+        ) : view === 'villagers' ? (
+          <VillagersShowcase />
         ) : view === 'csg' ? (
           <CsgCanvas paramsRef={paramsRef} onStats={setVolumeStats} />
         ) : view === 'voxel' ? (
@@ -1947,7 +1580,7 @@ function World({ user, onLeaveGuest }) {
           </div>
           <h1>{title}</h1>
           <p className="hint">{hint}</p>
-          <p className="telemetry" hidden={view === 'robots'}>
+          <p className="telemetry" hidden={view === 'robots' || view === 'villagers'}>
             <span>
               T <b>{formatClock(params.timeOfDay)}</b>
             </span>
@@ -1955,22 +1588,15 @@ function World({ user, onLeaveGuest }) {
               WX <b>{weatherLabel}</b>
             </span>
             <span>
-              SKY <b>{manhattanLabel}</b>
-            </span>
-            <span>
-              {view === 'skin'
-                ? 'CLP'
-                : view === 'break'
-                  ? 'JNT'
-                  : view === 'csg'
-                    ? 'SOL'
-                    : view === 'shaders'
-                      ? 'SHD'
-                      : 'LYR'}{' '}
+              {view === 'break'
+                ? 'JNT'
+                : view === 'csg'
+                  ? 'SOL'
+                  : view === 'shaders'
+                    ? 'SHD'
+                    : 'LYR'}{' '}
               <b>
-                {view === 'skin'
-                  ? skinStats?.clip ?? '…'
-                  : view === 'break'
+                {view === 'break'
                   ? breakStats
                     ? `${breakStats.intact}/${breakStats.broken}`
                     : '…'
@@ -1982,13 +1608,9 @@ function World({ user, onLeaveGuest }) {
               </b>
             </span>
             <span>
-              {view === 'skin' ? 'TAP' : view === 'planet' && params.processOn ? 'FILM' : 'RES'}{' '}
+              {view === 'planet' && params.processOn ? 'FILM' : 'RES'}{' '}
               <b>
-                {view === 'skin'
-                  ? skinStats?.tape
-                    ? `${(skinStats.playhead ?? 0) + 1}/${skinStats.tape}`
-                    : '0'
-                  : view === 'csg'
+                {view === 'csg'
                   ? Math.round(params.csgCells)
                   : view === 'voxel'
                     ? Math.round(params.voxelCells)
@@ -2013,9 +1635,9 @@ function World({ user, onLeaveGuest }) {
         />
         </div>
 
-        {view !== 'robots' ? (
+        {view !== 'robots' && view !== 'villagers' ? (
         <>
-        {view !== 'break' && view !== 'skin' && panels.noise ? (
+        {view !== 'break' && panels.noise ? (
           view === 'csg' ? (
             <DensitySlice
               params={params}
@@ -2030,32 +1652,9 @@ function World({ user, onLeaveGuest }) {
               onHide={() => togglePanel('noise')}
             />
           )
-        ) : view !== 'break' && view !== 'skin' ? (
+        ) : view !== 'break' ? (
           <button type="button" className="dock-tab is-noise" onClick={() => togglePanel('noise')}>
             {view === 'csg' ? 'Density' : view === 'planet' ? '2D Map' : '2D Noise'}
-          </button>
-        ) : null}
-
-        {view === 'planet' && panels.debug ? (
-          <DebugPanel
-            params={params}
-            stats={planetStats}
-            onChange={bind}
-            onPatch={(partial) => {
-              if (partial.processOn) {
-                setTalkOpen(false)
-                setLookOpen(false)
-                setUfoOpen(false)
-                setInspectOn(false)
-                setPanels((current) => ({ ...current, process: true }))
-              }
-              commit({ ...params, ...partial })
-            }}
-            onHide={() => togglePanel('debug')}
-          />
-        ) : view === 'planet' ? (
-          <button type="button" className="dock-tab is-debug" onClick={() => togglePanel('debug')}>
-            Debug
           </button>
         ) : null}
 
@@ -2082,9 +1681,9 @@ function World({ user, onLeaveGuest }) {
 
         {view === 'planet' && lookOpen ? (
           <AgentLook
-            selected={params.planetAgentDesign}
+            look={params.planetAgentLook}
             anchors={planetStats?.agent?.lookAnchors}
-            onChange={bind('planetAgentDesign')}
+            onChange={bind('planetAgentLook')}
             onHide={() => {
               setLookOpen(false)
               setTalkOpen(true)
@@ -2092,19 +1691,9 @@ function World({ user, onLeaveGuest }) {
           />
         ) : view === 'planet' && talkOpen ? (
           <AgentTalk
-            key={params.planetAgentDesign}
-            character={agentDesign(params.planetAgentDesign)}
-            companionApiRef={companionApiRef}
             ctx={{
               weather: params.weather,
               timeOfDay: params.timeOfDay,
-              phase: manhattan.phase,
-              windy: params.manhattanWindy === true || manhattan.windy,
-              isPreview: manhattan.isPreview,
-              uncertain: manhattan.uncertain,
-              liveConfirmed: manhattan.liveConfirmed,
-              sheltering: planetStats?.agentSocial?.agents?.find((a) => a.id === params.planetAgentDesign)?.env === 'sheltering',
-              seekingShelter: planetStats?.agentSocial?.agents?.find((a) => a.id === params.planetAgentDesign)?.env === 'seekShelter',
               zone: planetStats?.agent?.zone,
               stuck: planetStats?.agent?.stuck,
               place: planetStats?.agent?.place,
@@ -2124,7 +1713,23 @@ function World({ user, onLeaveGuest }) {
         ) : null}
 
         {panels.controls ? (
-        <aside className="side-panel panel-frame" aria-label="Scene controls">
+        <aside
+          className={`side-panel panel-frame${controlsResizing ? ' is-resizing' : ''}${view === 'planet' ? ' is-compact-accordion' : ''}`}
+          aria-label="Scene controls"
+        >
+          <div
+            className="side-panel-resize"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize controls panel"
+            aria-valuemin={180}
+            aria-valuemax={480}
+            aria-valuenow={controlsWidth}
+            onPointerDown={onControlsResizePointerDown}
+            onPointerMove={onControlsResizePointerMove}
+            onPointerUp={onControlsResizePointerUp}
+            onPointerCancel={onControlsResizePointerUp}
+          />
           <div className="panel-head">
             <h2>Controls</h2>
             <button type="button" className="panel-hide" onClick={() => togglePanel('controls')}>
@@ -2132,8 +1737,6 @@ function World({ user, onLeaveGuest }) {
             </button>
           </div>
           <div className="panel-body">
-          <p className="panel-note">Hover a label for help.</p>
-
           {view === 'break' ? (
             <BreakControls
               params={params}
@@ -2141,13 +1744,6 @@ function World({ user, onLeaveGuest }) {
               onChange={bind}
               onPulse={pulseBreakAction}
               onReset={resetBreak}
-            />
-          ) : view === 'skin' ? (
-            <SkinControls
-              params={params}
-              stats={skinStats}
-              onChange={bind}
-              onPatch={(partial) => commit({ ...params, ...partial })}
             />
           ) : (
           <>
@@ -2163,7 +1759,21 @@ function World({ user, onLeaveGuest }) {
           ) : null}
 
           {view === 'planet' ? (
-            <PlanetControls params={params} stats={planetStats} onChange={bind} />
+            <PlanetControls
+              params={params}
+              stats={planetStats}
+              onChange={bind}
+              onPatch={(partial) => {
+                if (partial.processOn) {
+                  setTalkOpen(false)
+                  setLookOpen(false)
+                  setUfoOpen(false)
+                  setInspectOn(false)
+                  setPanels((current) => ({ ...current, process: true }))
+                }
+                commit({ ...params, ...partial })
+              }}
+            />
           ) : null}
 
           {view === 'shaders' ? (
@@ -2281,129 +1891,29 @@ function World({ user, onLeaveGuest }) {
           </>
           ) : null}
 
+          {view !== 'planet' ? (
           <PanelSection
             title="Daylight"
-            note={
-              view === 'planet'
-                ? manhattan.mode === 'live'
-                  ? `Live Manhattan sky (${manhattan.status}). Manual Preview unlocks the sliders for testing.`
-                  : 'Manual Preview: robots and sky follow these test conditions, clearly labelled as a preview.'
-                : 'Time and weather on the terrace'
-            }
+            note="Time and weather on the terrace"
+            defaultOpen={false}
           >
-          {view === 'planet' ? (
-            <div className="layer-actions">
-              <button
-                type="button"
-                className={manhattan.mode === 'live' ? 'is-on' : ''}
-                onClick={() => {
-                  const snap = manhattanEnv.restoreLive()
-                  setManhattan(snap)
-                  commit({
-                    ...paramsRef.current,
-                    manhattanMode: 'live',
-                    weather: snap.weather,
-                    timeOfDay: snap.hour,
-                    manhattanWindy: snap.windy,
-                  })
-                }}
-              >
-                Live Manhattan
-              </button>
-              <button
-                type="button"
-                className={manhattan.mode === 'preview' ? 'is-on' : ''}
-                onClick={() => {
-                  const snap = manhattanEnv.setMode('preview')
-                  manhattanEnv.setPreview({
-                    weather: params.weather,
-                    hour: params.timeOfDay,
-                    windy: params.manhattanWindy === true,
-                  })
-                  setManhattan(manhattanEnv.snapshot())
-                  commit({ ...paramsRef.current, manhattanMode: 'preview' })
-                  void snap
-                }}
-              >
-                Manual Preview
-              </button>
-            </div>
-          ) : null}
           <Slider
-            label="Time of day"
+            label="Time of Day"
             min={0}
             max={24}
             step={0.05}
             value={params.timeOfDay}
-            onChange={(value) => {
-              if (view === 'planet' && manhattan.mode === 'live') {
-                manhattanEnv.setMode('preview')
-              }
-              manhattanEnv.setPreview({
-                weather: params.weather,
-                hour: value,
-                windy: params.manhattanWindy === true,
-              })
-              setManhattan(manhattanEnv.snapshot())
-              commit({
-                ...paramsRef.current,
-                timeOfDay: value,
-                manhattanMode: view === 'planet' ? 'preview' : params.manhattanMode,
-              })
-            }}
+            onChange={bind('timeOfDay')}
             format={formatClock}
           />
           <Select
             label="Weather"
             value={params.weather}
-            onChange={(value) => {
-              if (view === 'planet' && manhattan.mode === 'live') {
-                manhattanEnv.setMode('preview')
-              }
-              manhattanEnv.setPreview({
-                weather: value,
-                hour: params.timeOfDay,
-                windy: params.manhattanWindy === true,
-              })
-              setManhattan(manhattanEnv.snapshot())
-              commit({
-                ...paramsRef.current,
-                weather: value,
-                manhattanMode: view === 'planet' ? 'preview' : params.manhattanMode,
-              })
-            }}
+            onChange={bind('weather')}
             options={WEATHER_OPS}
           />
-          {view === 'planet' ? (
-            <div className="layer-actions">
-              <button
-                type="button"
-                className={params.manhattanWindy ? 'is-on' : ''}
-                disabled={manhattan.mode === 'live'}
-                onClick={() => {
-                  const windy = !params.manhattanWindy
-                  manhattanEnv.setMode('preview')
-                  manhattanEnv.setPreview({
-                    weather: params.weather,
-                    hour: params.timeOfDay,
-                    windy,
-                  })
-                  setManhattan(manhattanEnv.snapshot())
-                  commit({
-                    ...paramsRef.current,
-                    manhattanWindy: windy,
-                    manhattanMode: 'preview',
-                  })
-                }}
-              >
-                Strong wind {manhattan.mode === 'live' ? '(live)' : params.manhattanWindy ? 'on' : 'off'}
-              </button>
-            </div>
-          ) : null}
-          {view === 'planet' && manhattan.uncertain ? (
-            <p className="panel-note">Live weather is {manhattan.status}. Robots will not invent confirmed Manhattan conditions.</p>
-          ) : null}
           </PanelSection>
+          ) : null}
 
           {view === 'field' ? (
           <PanelSection
@@ -2633,161 +2143,18 @@ function World({ user, onLeaveGuest }) {
           />
           </PanelSection>
           </>
-          ) : (
-          <>
-          <PanelSection title="Layers" note="Each layer has its own equation">
-          <div className="btn-row layer-index">
-            {layerOptions.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                className={String(selected) === option.id ? 'is-on' : ''}
-                onClick={() => setSelected(Number(option.id))}
-              >
-                {Number(option.id) + 1}
-              </button>
-            ))}
-          </div>
-          <p className="panel-note">{layer.name}</p>
-          <div className="layer-actions">
-            <button
-              type="button"
-              onClick={addLayer}
-              disabled={params.layers.length >= MAX_NOISE_LAYERS}
-            >
-              Add
-            </button>
-            <button
-              type="button"
-              onClick={removeLayer}
-              disabled={params.layers.length <= 1}
-            >
-              Remove
-            </button>
-          </div>
-          <Slider
-            label="Mix"
-            min={0}
-            max={1}
-            step={0.01}
-            value={layer.mix}
-            onChange={updateLayer('mix')}
+          ) : view !== 'planet' ? (
+          <TerrainNoisePanel
+            layers={params.layers}
+            selected={selected}
+            onSelect={setSelected}
+            onUpdateLayer={updateLayer}
+            onAddLayer={addLayer}
+            onRemoveLayer={removeLayer}
+            onMoveLayer={moveLayer}
+            onToggleLayer={toggleLayer}
           />
-          <Select
-            label="Blend"
-            value={layer.blend}
-            onChange={updateLayer('blend')}
-            options={BLEND_OPS}
-          />
-          </PanelSection>
-
-          <PanelSection title="Noise" note={`${layer.name} equation`}>
-          <Select
-            label="Equation"
-            value={layer.equation || 'perlin-fbm'}
-            onChange={updateLayer('equation')}
-            options={NOISE_EQUATIONS}
-          />
-          <p className="panel-note equation">{noiseEq.note}</p>
-          {(noiseEq.sliders ?? []).map((slider) => (
-            <Slider
-              key={slider.key}
-              label={slider.label}
-              min={slider.min}
-              max={slider.max}
-              step={slider.step}
-              value={layer[slider.key]}
-              onChange={updateLayer(slider.key)}
-              format={slider.format}
-              helpKey={slider.key}
-            />
-          ))}
-          <Slider
-            label="Frequency f"
-            min={0.01}
-            max={0.4}
-            step={0.005}
-            value={layer.frequency}
-            onChange={updateLayer('frequency')}
-            format={(value) => value.toFixed(3)}
-          />
-          <Slider
-            label="Amplitude A"
-            min={0}
-            max={8}
-            step={0.05}
-            value={layer.amplitude}
-            onChange={updateLayer('amplitude')}
-          />
-          <Slider
-            label="Octaves"
-            min={1}
-            max={8}
-            step={1}
-            value={layer.octaves}
-            onChange={updateLayer('octaves')}
-            format={(value) => String(Math.round(value))}
-          />
-          <Slider
-            label="Lacunarity L"
-            min={1.1}
-            max={3.5}
-            step={0.05}
-            value={layer.lacunarity}
-            onChange={updateLayer('lacunarity')}
-          />
-          <Slider
-            label="Persistence P"
-            min={0.15}
-            max={0.95}
-            step={0.01}
-            value={layer.persistence}
-            onChange={updateLayer('persistence')}
-          />
-          <Slider
-            label="Offset ox"
-            min={-24}
-            max={24}
-            step={0.1}
-            value={layer.offsetX}
-            onChange={updateLayer('offsetX')}
-            format={(value) => value.toFixed(1)}
-          />
-          <Slider
-            label="Offset oz"
-            min={-24}
-            max={24}
-            step={0.1}
-            value={layer.offsetZ}
-            onChange={updateLayer('offsetZ')}
-            format={(value) => value.toFixed(1)}
-          />
-          </PanelSection>
-
-          <PanelSection title="Shape" note="Remap n before × A" defaultOpen={false}>
-          <Select
-            label="Operation"
-            value={layer.shape}
-            onChange={updateLayer('shape')}
-            options={SHAPE_OPS}
-          />
-          <p className="panel-note equation">{shapeOp.note}</p>
-          {shapeOp.sliders.map((slider) => (
-            <Slider
-              key={slider.key}
-              label={slider.label}
-              min={slider.min}
-              max={slider.max}
-              step={slider.step}
-              value={layer[slider.key]}
-              onChange={updateLayer(slider.key)}
-              format={slider.format}
-              helpKey={slider.key}
-            />
-          ))}
-          </PanelSection>
-          </>
-          )}
+          ) : null}
 
           {view === 'csg' ? (
           <PanelSection title="Volume" note="Chunks of 8. Empty chunks are not sampled.">
@@ -2884,7 +2251,7 @@ function World({ user, onLeaveGuest }) {
             </button>
           </div>
           </PanelSection>
-          ) : view === 'planet' || view === 'skin' ? null : (
+          ) : view === 'planet' ? null : (
           <PanelSection title="Grid" note="Mesh density on the xz plane" defaultOpen={false}>
           <Slider
             label="Resolution"

@@ -62,7 +62,6 @@ function restoreAgent(source) {
     planetAgent: source.planetAgent !== false,
     planetAgentDesign: oneOf(source.planetAgentDesign, AGENT_DESIGNS.map(item => item.id), 'scout'),
     planetAgentAuto: source.planetAgentAuto !== false,
-    planetAgentChatter: source.planetAgentChatter !== false,
     planetFollow: oneOf(source.planetFollow, FOLLOW_IDS, AGENT_DEFAULTS.planetFollow),
     planetAgentMode: oneOf(source.planetAgentMode, AGENT_MODE_IDS, AGENT_DEFAULTS.planetAgentMode),
     planetAgentEmote: null,
@@ -70,6 +69,15 @@ function restoreAgent(source) {
     planetRoadBend: roadBendFrom(source.planetRoadBend),
     planetRoadPoints: roadPointsFrom(source.planetRoadPoints),
     seedLock: source.seedLock !== false,
+    planetVillagers: source.planetVillagers !== false,
+    infraBridgeMinWaterM: num(source.infraBridgeMinWaterM, 10, 2, 80),
+    infraBridgeDetourRatio: num(source.infraBridgeDetourRatio, 2, 1.1, 8),
+    infraBridgeMinTrips: Math.round(num(source.infraBridgeMinTrips, 3, 1, 40)),
+    infraBridgeNearM: num(source.infraBridgeNearM, 18, 2, 80),
+    infraRoadDetourRatio: num(source.infraRoadDetourRatio, 1.5, 1.1, 8),
+    infraRoadMinTrips: Math.round(num(source.infraRoadMinTrips, 5, 1, 40)),
+    infraRoadNearM: num(source.infraRoadNearM, 10, 2, 60),
+    infraDuplicateNearM: num(source.infraDuplicateNearM, 14, 4, 60),
     planetAgentLook: restoreLook(source.planetAgentLook),
   }
   for (const [key, range] of Object.entries(AGENT_RANGES)) {
@@ -122,10 +130,15 @@ function restoreOcean(source) {
 function restoreStops(raw, base) {
   const fallback = Array.isArray(base) && base.length >= 2 ? base : createColorStops()
   if (!Array.isArray(raw) || raw.length < 2) return fallback.map((stop) => ({ ...stop }))
-  return raw.slice(0, MAX_COLOR_STOPS).map((stop) => ({
-    at: num(stop?.at, 0.5, 0, 1),
-    color: hexOr(stop?.color, '#808080'),
-  }))
+  return raw.slice(0, MAX_COLOR_STOPS).map((stop, index) => {
+    const hint = fallback[Math.min(index, fallback.length - 1)]
+    const name = String(stop?.name ?? '').trim().slice(0, 28)
+    return {
+      at: num(stop?.at, hint?.at ?? 0.5, 0, 1),
+      color: hexOr(stop?.color, hint?.color ?? '#808080'),
+      name: name || hint?.name || `Zone ${index + 1}`,
+    }
+  })
 }
 
 function num(value, fallback, min, max) {
@@ -194,7 +207,6 @@ export function snapshotParams(params) {
       planetAgent: params.planetAgent !== false,
       planetAgentDesign: oneOf(params.planetAgentDesign, AGENT_DESIGNS.map(item => item.id), 'scout'),
       planetAgentAuto: params.planetAgentAuto !== false,
-      planetAgentChatter: params.planetAgentChatter !== false,
       planetFollow: params.planetFollow,
       planetAgentMode: params.planetAgentMode,
       planetAgentLook: params.planetAgentLook ?? defaultAgentLook(),

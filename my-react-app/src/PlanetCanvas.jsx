@@ -15,7 +15,26 @@ import { agentDesign, createPlanetAgent } from './planetAgent.js'
 import { createBubbleLayer } from './companionBubbles.js'
 import { pushChat } from './companionChat.js'
 import { SHORE_CLEAR, createPlanetTown, townFingerprint } from './planetTown.js'
+import { createPlanetVillagers, VILLAGER_HEIGHT } from './planetVillagers.js'
+import { createPlanetWorldMods } from './planetWorldMods.js'
+import {
+  consumeLocateVillager,
+  markVillagersOffline,
+  peekLocateVillager,
+  publishVillagerSnapshot,
+} from './villagerBridge.js'
+import { createPlanetInfrastructure } from './planetInfrastructure.js'
+import {
+  consumeInfraStatusActions,
+  consumeLocateInfra,
+  markInfrastructureOffline,
+  peekLocateInfra,
+  publishInfrastructureSnapshot,
+} from './infrastructureBridge.js'
 import { createPlanetUfo } from './planetUfo.js'
+import { createUfoTerraceNpc } from './ufoTerraceNpc.js'
+import { createPlanetTrails } from './planetTrails.js'
+import { dayPhase } from './manhattanEnv.js'
 import { blockedAt, createSurfaceSampler, groundRadius } from './planetWalker.js'
 import { inspectFingerprint, latLonFromDir, round2, vec3 } from './inspectEntity.js'
 import { formatProcessTime, processAt, processCaption } from './worldProcess.js'
@@ -25,6 +44,15 @@ const INK = 0x1e2b2b
 /** Ink outline thickness in world units (planet radius is 10). */
 const OUTLINE = 0.14
 const POLAR_LIMITS = { min: 0.05, max: Math.PI - 0.05 }
+/** Default OrbitControls min distance (planet overview). */
+const CAM_MIN_DIST = PLANET_RADIUS * 1.2
+/** Close-up locate: same distance / elevation for every villager. */
+const LOCATE_DIST = 1.55
+const LOCATE_ELEV = 0.34
+const LOCATE_FLY_MS = 1400
+const LOCATE_HOLD_MS = 5600
+const LOCATE_MIN_DIST = 0.75
+const LOCATE_CLEARANCE = 0.42
 const REBUILD_GAP_MS = 90
 const TOWN_GAP_MS = 250
 /** Noon light comes from the camera's upper left, so the relief casts readable shading. */
@@ -243,15 +271,13 @@ export default function PlanetCanvas({
     controls.enableDamping = true
     controls.dampingFactor = 0.05
     controls.enablePan = false
-    controls.minDistance = PLANET_RADIUS * 1.2
+    controls.minDistance = CAM_MIN_DIST
     controls.maxDistance = 90
     controls.rotateSpeed = 0.6
     controls.zoomSpeed = 0.85
     controls.minPolarAngle = POLAR_LIMITS.min
     controls.maxPolarAngle = POLAR_LIMITS.max
     let heldUntil = 0
-    controls.addEventListener('start', () => (heldUntil = Infinity))
-    controls.addEventListener('end', () => (heldUntil = performance.now() + 2000))
     const followDir = new THREE.Vector3()
     const camDir = new THREE.Vector3()
     const talkLook = new THREE.Vector3()
@@ -259,6 +285,38 @@ export default function PlanetCanvas({
     const talkFwd = new THREE.Vector3()
     const lookRight = new THREE.Vector3()
     const lookPoint = new THREE.Vector3()
+    const locateFeet = new THREE.Vector3()
+    const locateSide = new THREE.Vector3()
+    const locateRadial = new THREE.Vector3()
+    const locateWantPos = new THREE.Vector3()
+    const locateWantTarget = new THREE.Vector3()
+    const locateWantUp = new THREE.Vector3()
+    const locateFromPos = new THREE.Vector3()
+    const locateFromTarget = new THREE.Vector3()
+    const locateFromUp = new THREE.Vector3()
+    const villagerLocate = {
+      active: false,
+      phase: 'fly',
+      t0: 0,
+      id: null,
+    }
+    /** Set after helpers exist — interrupts fly/hold so the user can orbit. */
+    let endVillagerLocate = () => {
+      villagerLocate.active = false
+      villagerLocate.id = null
+      villagerLocate.phase = 'fly'
+      controls.minDistance = LOCATE_MIN_DIST
+      controls.enabled = true
+      heldUntil = performance.now() + 1800
+    }
+    controls.addEventListener('start', () => {
+      if (villagerLocate.active) endVillagerLocate()
+      heldUntil = Infinity
+    })
+    controls.addEventListener('end', () => (heldUntil = performance.now() + 2000))
+    renderer.domElement.addEventListener('pointerdown', () => {
+      if (villagerLocate.active && villagerLocate.phase === 'hold') endVillagerLocate()
+    })
     const LOOK_PARTS = [
       ['close', 1.1],
       ['head', 0.86],
@@ -383,6 +441,19 @@ export default function PlanetCanvas({
     // All four companions (Scout, Nova, Atlas, Ember) share one root and roam independently.
     const agent = createPlanetAgent()
     planet.add(agent.root)
+    // Infrastructure requests from villager trips — never auto-builds bridges/roads.
+    const infrastructure = createPlanetInfrastructure()
+    // Villagers live only inside existing town houses — never as free terrain populations.
+    const villagers = createPlanetVillagers({
+      onTrip: (trip, p, surf) => infrastructure.recordTrip(trip, p, surf),
+    })
+    planet.add(villagers.root)
+    // Durable world mods from villager work (chop / mine / farm / gather) — cleared on town rebuild.
+    const worldMods = createPlanetWorldMods({ gradientMap: toonRamp })
+    planet.add(worldMods.root)
+    // Read-only movement trails (robots = red, villagers = blue). Does not steer anyone.
+    const trails = createPlanetTrails()
+    planet.add(trails.root)
 
     // Speech / thought bubbles follow each companion; chat history stays per companion.
     const bubbles = createBubbleLayer(mount)
@@ -408,6 +479,8 @@ export default function PlanetCanvas({
       makeInk: () => makeOutlineMaterial(0),
     })
     planet.add(ufo.root)
+    const ufoTerrace = createUfoTerraceNpc(mount)
+    planet.add(ufoTerrace.root)
 
     const seaInkGeom = new THREE.SphereGeometry(1, 96, 64)
     const seaInkMat = makeOutlineMaterial(0)
@@ -607,8 +680,201 @@ export default function PlanetCanvas({
     const filmSize = new THREE.Vector2()
     const filmCam = new THREE.Vector3(0.72, 0.42, 0.55).normalize()
 
+    let villagerSnapKey = ''
+    let lastVillagerPublish = 0
+    let lastInfraPublish = 0
+    let infraSnapKey = ''
+    const easeInOutCubic = (t) =>
+      t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+
+    /** Consistent close-up framing: elevated side view, feet on surface, torso centered. */
+    const computeVillagerFrame = (villager, outPos, outTarget, outUp) => {
+      villager.group.getWorldPosition(locateFeet)
+      if (locateFeet.lengthSq() < 1e-8) return false
+      const height = villager.group.userData.height ?? VILLAGER_HEIGHT
+      outUp.copy(locateFeet).normalize()
+      outTarget.copy(locateFeet).addScaledVector(outUp, height * 0.52)
+
+      // Keep the current viewing azimuth when possible so the fly feels continuous.
+      locateSide.copy(camera.position).sub(outTarget)
+      locateSide.addScaledVector(outUp, -locateSide.dot(outUp))
+      if (locateSide.lengthSq() < 1e-8) {
+        locateSide.set(0, 1, 0).cross(outUp)
+        if (locateSide.lengthSq() < 1e-8) locateSide.set(1, 0, 0)
+      }
+      locateSide.normalize()
+
+      outPos
+        .copy(outTarget)
+        .addScaledVector(locateSide, Math.cos(LOCATE_ELEV) * LOCATE_DIST)
+        .addScaledVector(outUp, Math.sin(LOCATE_ELEV) * LOCATE_DIST)
+
+      // Stay clear of the planet surface (and low roofs / foliage near the radial).
+      locateRadial.copy(outPos).normalize()
+      const surfaceR = locateFeet.length()
+      const minCamR = surfaceR + LOCATE_CLEARANCE
+      if (outPos.length() < minCamR) {
+        outPos.addScaledVector(locateRadial, minCamR - outPos.length())
+      }
+      return true
+    }
+
+    endVillagerLocate = () => {
+      if (!villagerLocate.active) return
+      villagerLocate.active = false
+      villagerLocate.id = null
+      villagerLocate.phase = 'fly'
+      // Allow orbiting the close-up; restore overview min-distance once the user zooms out.
+      controls.minDistance = LOCATE_MIN_DIST
+      controls.enabled = true
+      heldUntil = performance.now() + 1800
+    }
+
+    const publishVillagers = (force = false) => {
+      const t = performance.now()
+      if (!force && t - lastVillagerPublish < 450) return
+      const snap = villagers.getSnapshot()
+      const key = `${snap.generation}|${snap.stats.villagers}|${snap.stats.occupiedHouseholds}|${snap.villagers
+        .map((v) => `${v.id}:${v.state}:${v.activity ?? ''}`)
+        .join(',')}`
+      if (!force && key === villagerSnapKey) {
+        lastVillagerPublish = t
+        return
+      }
+      villagerSnapKey = key
+      lastVillagerPublish = t
+      publishVillagerSnapshot(snap)
+    }
+
+    const publishInfrastructure = (force = false) => {
+      const t = performance.now()
+      if (!force && t - lastInfraPublish < 700) return
+      const snap = infrastructure.getSnapshot()
+      const key = `${snap.generation}|${snap.dayIndex}|${snap.counts.total}|${snap.requests
+        .map((r) => `${r.id}:${r.status}:${r.supportCount}:${r.tripsToday}`)
+        .join(',')}`
+      if (!force && key === infraSnapKey) {
+        lastInfraPublish = t
+        return
+      }
+      infraSnapKey = key
+      lastInfraPublish = t
+      publishInfrastructureSnapshot(snap)
+    }
+
+    const applyInfraActions = () => {
+      const actions = consumeInfraStatusActions()
+      for (const action of actions) {
+        infrastructure.setStatus(action.id, action.status)
+      }
+      if (actions.length) publishInfrastructure(true)
+      const loc = peekLocateInfra()
+      if (!loc) return
+      const mid = new THREE.Vector3(loc.x, loc.y, loc.z)
+      if (mid.lengthSq() < 1e-8) {
+        consumeLocateInfra()
+        return
+      }
+      mid.normalize()
+      const want = THREE.MathUtils.clamp(PLANET_RADIUS + 5.2, controls.minDistance, controls.maxDistance)
+      camera.position.copy(mid).multiplyScalar(want)
+      controls.target.copy(mid).multiplyScalar(PLANET_RADIUS * 0.92)
+      controls.update()
+      heldUntil = performance.now() + 4500
+      consumeLocateInfra()
+    }
+
+    const startVillagerLocate = (villager) => {
+      if (!villager?.group) return false
+      if (!computeVillagerFrame(villager, locateWantPos, locateWantTarget, locateWantUp)) return false
+      locateFromPos.copy(camera.position)
+      locateFromTarget.copy(controls.target)
+      locateFromUp.copy(camera.up).normalize()
+      if (locateFromUp.lengthSq() < 1e-8) locateFromUp.set(0, 1, 0)
+      villagerLocate.active = true
+      villagerLocate.phase = 'fly'
+      villagerLocate.t0 = performance.now()
+      villagerLocate.id = villager.id
+      controls.enabled = false
+      controls.minDistance = LOCATE_MIN_DIST
+      heldUntil = performance.now() + LOCATE_FLY_MS + LOCATE_HOLD_MS
+      return true
+    }
+
+    const updateVillagerLocate = (dt, now) => {
+      if (!villagerLocate.active) {
+        // After a close-up, restore overview min-distance once the user has zoomed back out.
+        if (controls.minDistance === LOCATE_MIN_DIST && camera.position.distanceTo(controls.target) > PLANET_RADIUS * 1.35) {
+          controls.minDistance = CAM_MIN_DIST
+        }
+        return false
+      }
+      const live = villagers.getById(villagerLocate.id)
+      if (!live?.group) {
+        endVillagerLocate()
+        return false
+      }
+      if (!computeVillagerFrame(live, locateWantPos, locateWantTarget, locateWantUp)) {
+        endVillagerLocate()
+        return false
+      }
+
+      const elapsed = now - villagerLocate.t0
+      if (villagerLocate.phase === 'fly') {
+        const u = easeInOutCubic(Math.min(1, elapsed / LOCATE_FLY_MS))
+        camera.position.lerpVectors(locateFromPos, locateWantPos, u)
+        controls.target.lerpVectors(locateFromTarget, locateWantTarget, u)
+        camera.up.copy(locateFromUp).lerp(locateWantUp, u).normalize()
+        camera.lookAt(controls.target)
+        if (u >= 1) {
+          villagerLocate.phase = 'hold'
+          villagerLocate.t0 = now
+        }
+      } else {
+        // Soft track so a walking villager stays framed without snaps.
+        const k = 1 - Math.exp(-dt * 3.4)
+        camera.position.lerp(locateWantPos, k)
+        controls.target.lerp(locateWantTarget, k)
+        camera.up.lerp(locateWantUp, k).normalize()
+        camera.lookAt(controls.target)
+        if (elapsed >= LOCATE_HOLD_MS) endVillagerLocate()
+      }
+      return true
+    }
+
+    let locateWaitSince = 0
+    const applyLocateRequest = () => {
+      const req = peekLocateVillager()
+      if (!req) {
+        locateWaitSince = 0
+        return
+      }
+      if (!locateWaitSince) locateWaitSince = performance.now()
+      const byId = req.villagerId ? villagers.getById(req.villagerId) : null
+      if (byId && startVillagerLocate(byId)) {
+        consumeLocateVillager()
+        locateWaitSince = 0
+        return
+      }
+      if (req.houseId != null) {
+        const household = villagers.householdOf(req.houseId)
+        const firstId = household?.residents?.[0]
+        const first = firstId ? villagers.getById(firstId) : null
+        if (first && startVillagerLocate(first)) {
+          consumeLocateVillager()
+          locateWaitSince = 0
+          return
+        }
+      }
+      // Drop stale requests if the town never yields a matching resident.
+      if (performance.now() - locateWaitSince > 12000) {
+        consumeLocateVillager()
+        locateWaitSince = 0
+      }
+    }
+
     const publishStats = () => {
-      onStatsRef.current?.({
+      const payload = {
         ...(stats ?? {}),
         ...town.counts,
         hover,
@@ -618,7 +884,23 @@ export default function PlanetCanvas({
         ufo: ufo.root.visible,
         inspect: inspectOnRef?.current === true ? inspectPick : null,
         process: processInfo,
-      })
+        households: villagers.stats(),
+      }
+      // Lightweight probe for production house-model checks (read-only counts).
+      if (typeof window !== 'undefined') {
+        window.__pwbTown = {
+          modelStatus: town.modelStatus(),
+          modelFailures: town.modelFailures(),
+          houses: town.counts.houses,
+          landHouses: town.counts.landHouses,
+          waterHouses: town.counts.waterHouses,
+          mountainHouses: town.counts.mountainHouses,
+          placeholderHouses: town.counts.placeholderHouses,
+          households: villagers.stats(),
+        }
+      }
+      publishVillagers()
+      onStatsRef.current?.(payload)
     }
 
     const pickFilmMime = () => {
@@ -792,6 +1074,9 @@ export default function PlanetCanvas({
       }
       ufo.root.visible = flags.ufo === true && ufo.root.visible
       agent.root.visible = flags.agent === true && params.planetAgent !== false && agent.root.visible
+      // Villagers appear with their houses — they are household residents, not companions.
+      villagers.root.visible =
+        flags.houses === true && params.planetVillagers !== false && villagers.root.visible
       sitePoints.visible = params.debug?.sites === true && (flags.houses || flags.trees || flags.lamps)
       axes.visible = false
       grid.visible = false
@@ -906,6 +1191,8 @@ export default function PlanetCanvas({
         const dir = dirFromWorld(world)
         const r = groundRadius(dir, params, surface)
         const at = latLonFromDir(dir)
+        const society = agent.societyInspect?.(who.id)
+        const social = agent.socialState?.()?.session
         inspectPick = {
           kind: who.name,
           id: `companion-${who.id}`,
@@ -923,9 +1210,18 @@ export default function PlanetCanvas({
             zone: r < sea ? 'water' : r < sea + SHORE_CLEAR ? 'shore' : 'land',
             delta: round2(r - sea),
             talking: isFocus && talkOpenRef?.current === true,
-            design: who.role,
+            archetype: society?.archetype ?? who.role,
+            traits: society?.traits ?? '—',
+            sociability: society?.sociability ?? '—',
+            closestFriend: society?.closest ?? '—',
+            friendships: society?.friendships ?? '—',
+            lastChat: society?.lastChat ?? '—',
+            meetings: society?.meetings ?? '—',
+            chatNow: social?.members?.includes(who.id)
+              ? `${social.meetingLabel ?? social.topic ?? 'chat'} · ${social.members.map((id) => agentDesign(id).name).join(', ')}`
+              : 'alone',
           },
-          components: ['Custom geometry', 'Original animation rig', 'Capsule', 'Mixer', 'Expressions'],
+          components: ['Custom geometry', 'Original animation rig', 'Capsule', 'Mixer', 'Expressions', 'Society memory'],
         }
         return
       }
@@ -1020,11 +1316,16 @@ export default function PlanetCanvas({
                   ? 'stable high ground'
                   : 'dry footprint',
             doorstep: wall?.reachable === false ? 'not reachable on foot' : 'reachable',
+            household: wall?.household
+              ? `${wall.household.residents.length}/${wall.household.capacity}`
+              : 'none',
+            family: wall?.household?.residentInfo?.map((r) => r.name).join(', ') || '—',
           },
           components: [
             wall?.model === 'legacy' ? 'Placeholder house (models loading)' : 'GLB model (instanced)',
             'Ink',
             'OBB',
+            'Household',
           ],
         }
         return
@@ -1505,6 +1806,7 @@ export default function PlanetCanvas({
         graphNodes.visible,
         unusedNodes.visible,
         refusePoints.visible,
+        trails.root.visible,
       ]
       ocean.visible = false
       groundInk.visible = false
@@ -1520,6 +1822,7 @@ export default function PlanetCanvas({
       graphNodes.visible = false
       unusedNodes.visible = false
       refusePoints.visible = false
+      trails.root.visible = false
       scene.overrideMaterial = depthOnly
       renderer.setRenderTarget(depthTarget)
       renderer.clear()
@@ -1541,6 +1844,7 @@ export default function PlanetCanvas({
         graphNodes.visible,
         unusedNodes.visible,
         refusePoints.visible,
+        trails.root.visible,
       ] = keep
     }
     resize()
@@ -1569,7 +1873,18 @@ export default function PlanetCanvas({
         townKey = nextTownKey
         const townStarted = performance.now()
         town.build(params, surface)
+        // Households are rebuilt from the same walls the town just placed — no extra houses.
+        villagers.rebuild(town.walls, params.planetTownSeed ?? 1)
+        // Tree / farm / mineral / gather mods reset with the new town instances and seed.
+        worldMods.reset(town, params, surface)
+        infrastructure.reset()
+        infrastructure.attachTown({ roadPoints: town.getRoadPoints?.() ?? [] })
+        villagerSnapKey = ''
+        infraSnapKey = ''
+        publishVillagers(true)
+        publishInfrastructure(true)
         ufo.place(params, surface, town.sites.trees)
+        ufoTerrace.rebuild(town.walls, ufo)
         townMs = Math.round(performance.now() - townStarted)
         syncSitePoints()
         syncNetwork()
@@ -1587,18 +1902,42 @@ export default function PlanetCanvas({
       town.update(dt, params, surface)
       if (params.debug?.hideTown) town.root.visible = false
       ufo.update(dt, params)
+      ufoTerrace.update(dt, {
+        camera,
+        width: mount.clientWidth,
+        height: mount.clientHeight,
+        ufo,
+        shown: !params.debug?.hideTown,
+      })
       agent.update(dt, params, surface, town)
+      worldMods.update(dt, params, surface, town)
+      villagers.update(dt, params, surface, town, worldMods)
+      const hour = params.timeOfDay ?? 12
+      infrastructure.update(dt, params, dayPhase(hour))
+      applyInfraActions()
       town.syncCars(params, surface)
       if (params.debug?.hideAgent) agent.root.visible = false
+      if (params.debug?.hideTown) {
+        villagers.root.visible = false
+        worldMods.root.visible = false
+      }
+      trails.update(params, agent.root, villagers.root)
+      applyLocateRequest()
+      publishVillagers()
+      publishInfrastructure()
       applyProcess(params, dt)
       liveInspect(params)
+      const locating = !freezeCam && params.processOn !== true && updateVillagerLocate(dt, now)
+
       if (freezeCam) {
+        if (villagerLocate.active) endVillagerLocate()
         const want = ufoFocus ? 'ufo' : 'agent'
         if (!talkCam.on || talkCam.kind !== want || (want === 'agent' && talkCam.id !== agent.focusId())) {
           if (want === 'ufo' && ufo.root.visible) lockUfoCamera()
           else if (want === 'agent' && agent.root.visible) lockTalkCamera()
         }
       } else if (params.processOn === true) {
+        if (villagerLocate.active) endVillagerLocate()
         if (talkCam.on) unlockTalkCamera()
         controls.enabled = false
         const fit = (PLANET_RADIUS * 1.7) / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.max(camera.aspect, 0.2))
@@ -1607,7 +1946,7 @@ export default function PlanetCanvas({
         camera.up.set(0, 1, 0)
         camera.lookAt(0, 0, 0)
         controls.target.set(0, 0, 0)
-      } else {
+      } else if (!locating) {
         if (talkCam.on) unlockTalkCamera()
         const follow = params.planetFollow ?? 'robot'
         const target =
@@ -1633,7 +1972,7 @@ export default function PlanetCanvas({
       syncAgentDebug(params)
       oceanUniforms.uPhase.value += dt * (params.planetWaveSpeed ?? 1)
 
-      if (!freezeCam && params.processOn !== true) {
+      if (!freezeCam && params.processOn !== true && !villagerLocate.active) {
         controls.enabled = true
         controls.update()
       }
@@ -1839,7 +2178,14 @@ export default function PlanetCanvas({
       agent.setListener(null)
       if (companionApiRef) companionApiRef.current = null
       bubbles.dispose()
+      trails.dispose()
       agent.dispose()
+      markVillagersOffline()
+      markInfrastructureOffline()
+      villagers.dispose()
+      worldMods.dispose()
+      infrastructure.dispose()
+      ufoTerrace.dispose()
       ufo.dispose()
       town.dispose()
       groundInkMat.dispose()

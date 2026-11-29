@@ -149,7 +149,7 @@ Bone lines on the Planet walker. They belong in Skin. On the planet they sat nex
 `worldProcess.js`, `ProcessFilm.jsx`, `debugLayers.js`, `worldReport.js`, plus `PlanetCanvas.jsx` and `planetTown.js`.
 ### Chat GPT modelling 
 
-![[Pasted image 20261118113920.png]]
+
 ![[Pasted image 20261118115513.png]]
 ![[Pasted image 20261118120648.png]]
 ### ENVIRONMENT & INTERACTION
@@ -158,3 +158,58 @@ SKY:
 Update the planet scene so its sky, lighting, and weather match the current real-world time and weather in Manhattan, New York. Implement this locally. Do not deploy or publish.
 
 First inspect the existing sky, lighting, weather, and time controls. Integrate with the current scene and preserve the four robots, their animations, conversations, navigation, and interactions.
+```
+
+## 29 November
+
+Live site refreshed: [https://pwb2026-3cb0f.web.app](https://pwb2026-3cb0f.web.app) · Planet: [https://pwb2026-3cb0f.web.app/#planet](https://pwb2026-3cb0f.web.app/#planet)
+
+### Progress
+
+The planet is no longer only land + roads + one walker. It is a small society that still obeys the same rule: **settlement follows the ground.**
+
+| Piece | What it does |
+|---|---|
+| Household villagers | Live only inside existing houses. Capacity limits births. Leave and return with the day. No free-roaming spawn houses. |
+| Robots | Scout, Nova, Atlas, Ember still roam and talk. Separate from villagers. |
+| Infrastructure | Villager trips can request bridges and roads. Status is Pending → Approved → In Progress → Completed by hand. Nothing builds itself. |
+| World work | Chop, mine, farm, gather change the world a little and fill inventories. Regen stays local. |
+| Controls | Compact accordion. Everyday English. Daylight sits with the planet controls. |
+| World Inspector | Replaces the old Debug dock. Last Controls section, collapsed by default. |
+| Movement trails | Red lines for robots, blue lines for villagers, drawn on the sphere. Clear Trails wipes them. Read-only — does not steer anyone. |
+
+Firebase hosting deploy completed today. The published copy matches this build.
+
+### World Inspector
+
+Open **Controls** → **World Inspector** (last section).
+
+| Group | Buttons |
+|---|---|
+| View | Grid · Coordinates · Wireframe |
+| Visibility | Ocean · Buildings · Robots |
+| Movement Trails | Agent Trails (red) · Villager Trails (blue) · Clear Trails |
+| Maps | Land & Water · Height · Roads |
+
+Large buttons. Short labels. No developer captions.
+
+### Today's script (short demo)
+
+1. Open [https://pwb2026-3cb0f.web.app/#planet](https://pwb2026-3cb0f.web.app/#planet). Guest is fine.
+2. Say the position once: houses and trees only where the land can hold them.
+3. Open **Controls**. Point at Daylight, then scroll to **World Inspector**.
+4. Turn on **Land & Water**, then **Height**, then **Roads**. Settlement follows dry ground.
+5. Turn on **Agent Trails** (red) and **Villager Trails** (blue). Let them walk. Paths stay on the surface.
+6. Open **Villagers** if you need a household, then **Locate** to fly in close.
+7. Open **Infrastructure**. Show a Pending request. Approve only — nothing auto-builds.
+8. **Clear Trails** if the picture gets crowded. Leave World Inspector collapsed when done.
+
+### Code from this session
+
+`planetVillagers.js`, `planetInfrastructure.js`, `planetWorldMods.js`, `planetTrails.js`, `debugLayers.js`, `PlanetCanvas.jsx`, `App.jsx`, `App.css`, plus bridges for villagers and infrastructure UI.
+
+### Still true
+
+- Settlement has to follow the ground.
+- Villagers are household residents, not a second town generator.
+- Trails and inspector overlays are reading tools. They do not change the simulation.

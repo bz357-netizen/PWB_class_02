@@ -1,0 +1,613 @@
+/* Villager series. Scoped under .vlx so styles stay out of the other studies. */
+.vlx {
+  --vlx-ink: #24291f;
+  --vlx-dim: #74796d;
+  --vlx-line: #dce0d3;
+  --vlx-accent: #667c3b;
+  position: absolute;
+  inset: 170px var(--inset, 16px) var(--inset, 16px) var(--inset, 16px);
+  z-index: 1;
+  border: 2px solid var(--ink, #1e2b2b);
+  border-radius: 5px;
+  background: #f8f9f4;
+  box-shadow: 4px 4px 0 var(--ink, #1e2b2b);
+  color: var(--vlx-ink);
+  font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  overflow: hidden;
+}
+
+.vlx *,
+.vlx *::before,
+.vlx *::after {
+  box-sizing: border-box;
+}
+
+.vlx-scroll {
+  height: 100%;
+  overflow: auto;
+  padding: 24px clamp(14px, 3vw, 32px) 20px;
+}
+
+.vlx button {
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.vlx button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.vlx button:focus-visible {
+  outline: 3px solid #8caa53;
+  outline-offset: 3px;
+}
+
+.vlx-eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.7px;
+  text-transform: uppercase;
+  color: #79816e;
+}
+
+.vlx-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 18px;
+}
+
+.vlx-title {
+  margin: 8px 0 0;
+  font-size: clamp(28px, 3.4vw, 52px);
+  font-weight: 500;
+  letter-spacing: -2px;
+  line-height: 1.05;
+}
+
+.vlx-title em {
+  font-family: Georgia, serif;
+  font-weight: 400;
+  color: #73864c;
+}
+
+.vlx-lede {
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--vlx-dim);
+  text-align: right;
+}
+
+.vlx-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.vlx-stats > div {
+  padding: 12px 14px;
+  border: 1px solid var(--vlx-line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.vlx-stats span {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #8a917f;
+}
+
+.vlx-stats strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.5px;
+}
+
+.vlx-status-text {
+  font-size: 13px !important;
+  letter-spacing: 0 !important;
+}
+
+.vlx-modes {
+  display: inline-flex;
+  gap: 6px;
+  margin-bottom: 16px;
+  padding: 4px;
+  border: 1px solid var(--vlx-line);
+  border-radius: 999px;
+  background: #eef2e4;
+}
+
+.vlx-modes button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #66705b;
+  font-size: 11px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.vlx-modes button.is-on {
+  background: #fff;
+  color: #45592a;
+  box-shadow: 0 1px 0 #cfd8bc;
+}
+
+.vlx-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 28px;
+  border: 1px dashed #c5cdb4;
+  border-radius: 14px;
+  background: #eef2e4;
+}
+
+.vlx-empty p {
+  max-width: 54ch;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #5d6654;
+}
+
+.vlx-empty button,
+.vlx-locate,
+.vlx-house-locate,
+.vlx-stage button {
+  border: 1px solid #ccd3c0;
+  background: #f7f9f0;
+  padding: 9px 14px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--vlx-ink);
+}
+
+.vlx-empty button:hover,
+.vlx-locate:not(:disabled):hover,
+.vlx-house-locate:hover,
+.vlx-stage button:not(:disabled):hover {
+  background: #eef3de;
+}
+
+.vlx-lab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  border: 1px solid var(--vlx-line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.vlx-stage {
+  position: relative;
+  height: clamp(360px, 52vh, 560px);
+  background: #e9ede2;
+}
+
+.vlx-viewport {
+  position: absolute;
+  inset: 0;
+}
+
+.vlx-viewport canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.vlx-preview-error {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: #e9ede2f0;
+  text-align: center;
+}
+
+.vlx-preview-error p {
+  max-width: 42ch;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #5d6654;
+}
+
+.vlx-preview-error button {
+  border: 1px solid #ccd3c0;
+  background: #f7f9f0;
+  padding: 9px 14px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--vlx-ink);
+}
+
+.vlx-preview-error button:hover {
+  background: #eef3de;
+}
+
+.vlx-stage-top,
+.vlx-stage-bottom {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.vlx-stage-top {
+  top: 16px;
+}
+
+.vlx-stage-bottom {
+  bottom: 16px;
+  color: #6f7766;
+}
+
+.vlx-stage-top > *,
+.vlx-stage-bottom > * {
+  pointer-events: auto;
+}
+
+.vlx-buttons-inline {
+  display: flex;
+  gap: 6px;
+}
+
+.vlx-chip {
+  max-width: 55%;
+  padding: 8px 12px;
+  border-radius: 30px;
+  background: #ffffffb3;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 11px;
+}
+
+.vlx-offline {
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: #ffffffb3;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.vlx-side {
+  padding: 28px 26px;
+  border-left: 1px solid var(--vlx-line);
+  overflow: auto;
+}
+
+.vlx-identity {
+  padding-bottom: 22px;
+  border-bottom: 1px solid #e8eade;
+}
+
+.vlx-identity .vlx-eyebrow {
+  font-size: 12px;
+  letter-spacing: 1.4px;
+}
+
+.vlx-name {
+  margin: 10px 0 0;
+  font-size: clamp(32px, 3.2vw, 42px);
+  font-weight: 500;
+  letter-spacing: -1.2px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  color: var(--vlx-ink);
+}
+
+.vlx-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 22px;
+  row-gap: 22px;
+  margin: 24px 0 0;
+}
+
+.vlx-facts div {
+  min-width: 0;
+}
+
+.vlx-facts dt {
+  font-size: 12px;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: #8a917f;
+}
+
+.vlx-facts dd {
+  margin: 8px 0 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: #3f4638;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.vlx-family {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid #e8eade;
+}
+
+.vlx-label {
+  display: block;
+  margin-bottom: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: #8a917f;
+}
+
+.vlx-family ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.vlx-family button {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e3e6db;
+  border-radius: 8px;
+  background: #fafbf6;
+  text-align: left;
+}
+
+.vlx-family button:hover {
+  background: #f1f4e8;
+}
+
+.vlx-family strong {
+  font-size: 15px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.vlx-family small {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: #7e8674;
+  text-transform: capitalize;
+}
+
+.vlx-muted {
+  margin: 0;
+  font-size: 14px;
+  color: #7e8674;
+  line-height: 1.6;
+}
+
+.vlx-locate {
+  width: 100%;
+  margin-top: 24px;
+  font-size: 13px;
+  padding: 12px 14px;
+}
+
+.vlx-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.vlx-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--vlx-line);
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.vlx-card:hover {
+  background: #f1f4e8;
+}
+
+.vlx-card[aria-pressed='true'] {
+  border-color: #9baa7f;
+  background: #eef2e4;
+}
+
+.vlx-swatch {
+  width: 34px;
+  height: 40px;
+  border-radius: 12px 12px 8px 8px;
+  background: var(--vlx-color);
+  flex: 0 0 auto;
+}
+
+.vlx-card strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.vlx-card small {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  color: #7e8674;
+}
+
+.vlx-card-meta {
+  color: #667c3b !important;
+}
+
+.vlx-number {
+  margin-left: auto;
+  font-size: 10px;
+  color: #929987;
+}
+
+.vlx-houses {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.vlx-house {
+  padding: 14px;
+  border: 1px solid var(--vlx-line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.vlx-house.is-on {
+  border-color: #9baa7f;
+  background: #f5f8ec;
+}
+
+.vlx-house header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.vlx-house h3 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.4px;
+}
+
+.vlx-cap {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: #eef2e4;
+  font-size: 11px;
+  color: #566348;
+}
+
+.vlx-house ul {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.vlx-house li button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+}
+
+.vlx-house li button:hover,
+.vlx-house li button.is-on {
+  border-color: #d5dcc7;
+  background: #f7f9f0;
+}
+
+.vlx-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.vlx-house strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.vlx-house small {
+  font-size: 10px;
+  color: #7e8674;
+  text-transform: capitalize;
+}
+
+.vlx-house-locate {
+  width: 100%;
+}
+
+.vlx-credit {
+  margin-top: 16px;
+  font-size: 9px;
+  color: #9aa18f;
+}
+
+@media (max-width: 900px) {
+  .vlx-lede {
+    display: none;
+  }
+
+  .vlx-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 820px) {
+  .vlx-lab {
+    grid-template-columns: 1fr;
+  }
+
+  .vlx-stage {
+    height: min(380px, 52vh);
+    min-height: 280px;
+  }
+
+  .vlx-side {
+    border-left: 0;
+    border-top: 1px solid var(--vlx-line);
+  }
+}
+
+@media (max-width: 650px) {
+  .vlx {
+    top: 150px;
+  }
+
+  .vlx-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .vlx-swatch {
+    display: none;
+  }
+}

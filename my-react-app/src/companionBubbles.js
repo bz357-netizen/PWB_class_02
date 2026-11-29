@@ -4,7 +4,7 @@ import { agentDesign } from './planetAgent.js'
 /**
  * Pixel-style speech and thought bubbles for the companions.
  *
- * Bubbles are small DOM elements laid over the canvas (so the text stays crisp), with
+ * Bubbles are small DOM elements laid over the canvas (so Chinese text stays crisp), with
  * stepped pixel borders drawn in CSS. Each one follows its character's head every frame, hides
  * while the character is behind the planet or a building (or off screen), fades after enough
  * reading time, and never overlaps another bubble for long. There are no timers: lifetimes
@@ -84,8 +84,25 @@ export function createBubbleLayer(mount) {
       nextCheck: 0,
       x: 0,
       y: 0,
-      tailX: -1,
+      shown: false,
     }
+  }
+
+  let meetingEl = null
+  const setMeeting = (info) => {
+    if (!info) {
+      meetingEl?.remove()
+      meetingEl = null
+      return
+    }
+    if (!meetingEl) {
+      meetingEl = document.createElement('div')
+      meetingEl.className = 'cmp-meeting'
+      layer.append(meetingEl)
+    }
+    const who = (info.members ?? []).map((id) => agentDesign(id).name).join(' · ')
+    meetingEl.innerHTML = `<span class="cmp-meeting-label">${info.label ?? 'Meeting'}</span><span class="cmp-meeting-who">${who}</span>`
+    meetingEl.classList.add('is-on')
   }
 
   /** Feed it the companion events from `createPlanetAgent().setListener`. */
@@ -103,6 +120,14 @@ export function createBubbleLayer(mount) {
     }
     if (event.type === 'cancel') {
       for (const item of items) if (event.ids.includes(item.id) && item.source === event.source) retire(item, now)
+      return
+    }
+    if (event.type === 'encounter') {
+      if (event.phase === 'start' && event.meeting) {
+        setMeeting({ label: event.meeting.label, members: event.members })
+      } else if (event.phase === 'end') {
+        setMeeting(null)
+      }
       return
     }
     if (event.type !== 'line') return
@@ -158,28 +183,23 @@ export function createBubbleLayer(mount) {
         }
       }
 
-      if (visible) {
-        let top = Math.max(6, item.y - item.height - item.gap)
-        // Keep the whole bubble on screen while its character is still in view.
-        const left = Math.min(Math.max(6, item.x - item.width / 2), Math.max(6, width - item.width - 6))
-        if (!fading) {
-          // Keep neighbouring bubbles from sitting on top of each other.
-          for (let pass = 0; pass < 4; pass += 1) {
-            const clash = placed.find(
-              (box) => left < box.right && left + item.width > box.left && top < box.bottom && top + item.height > box.top,
-            )
-            if (!clash) break
-            top = Math.max(6, clash.top - item.height - GAP)
-          }
-          placed.push({ left, right: left + item.width, top, bottom: top + item.height })
+      if (visible && !fading) {
+        // Keep neighbouring bubbles from sitting on top of each other.
+        let top = item.y - item.height - item.gap
+        const left = item.x - item.width / 2
+        for (let pass = 0; pass < 4; pass += 1) {
+          const clash = placed.find(
+            (box) => left < box.right && left + item.width > box.left && top < box.bottom && top + item.height > box.top,
+          )
+          if (!clash) break
+          top = clash.top - item.height - GAP
         }
+        placed.push({ left, right: left + item.width, top, bottom: top + item.height })
         item.el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`
-        // The tail keeps pointing at the head even when the bubble is nudged sideways.
-        const tailX = Math.round(Math.min(Math.max(14, item.x - left), Math.max(14, item.width - 14)))
-        if (tailX !== item.tailX) {
-          item.tailX = tailX
-          item.el.style.setProperty('--cmp-tail-x', `${tailX}px`)
-        }
+        item.shown = true
+      } else if (visible) {
+        const top = item.y - item.height - item.gap
+        item.el.style.transform = `translate3d(${Math.round(item.x - item.width / 2)}px, ${Math.round(top)}px, 0)`
       }
       item.el.classList.toggle('is-visible', visible && !fading)
     }
@@ -187,6 +207,7 @@ export function createBubbleLayer(mount) {
 
   const dispose = () => {
     disposed = true
+    setMeeting(null)
     for (const item of items) item.el.remove()
     items.length = 0
     layer.remove()

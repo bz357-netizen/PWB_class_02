@@ -53,6 +53,17 @@ export function createTownParams() {
     planetCars: 5,
     planetTownSeed: 1,
     seedLock: true,
+    /** Household villagers live in existing houses only — never spawn without houses. */
+    planetVillagers: true,
+    /** Infrastructure request thresholds (metres / ratios / trips per sim-day). */
+    infraBridgeMinWaterM: 10,
+    infraBridgeDetourRatio: 2,
+    infraBridgeMinTrips: 3,
+    infraBridgeNearM: 18,
+    infraRoadDetourRatio: 1.5,
+    infraRoadMinTrips: 5,
+    infraRoadNearM: 10,
+    infraDuplicateNearM: 14,
   }
 }
 
@@ -939,7 +950,16 @@ export function createPlanetTown({ gradientMap, makeInk }) {
       if (push(kinds.trunks, spot, forward, scale, r) < 0) break
       push(kinds.canopies, spot, forward, scale, r, LEAF_COLORS[Math.floor(rng() * LEAF_COLORS.length)])
       sites.trees.push(spot.clone().multiplyScalar(r))
-      trunks.push({ dir: spot.clone(), radius: 0.11 * scale })
+      trunks.push({
+        dir: spot.clone(),
+        forward: forward.clone(),
+        scale,
+        groundRadius: r,
+        radius: 0.11 * scale,
+        collisionRadius: 0.11 * scale,
+        alive: true,
+        index: trunks.length,
+      })
       t++
     }
 
@@ -1115,6 +1135,7 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     let treeGap = Infinity
     const treeReach = Math.cos(1.2 / PLANET_RADIUS)
     for (const trunk of trunks) {
+      if (!trunk || trunk.alive === false || !(trunk.radius > 0)) continue
       if (dir.dot(trunk.dir) < treeReach) continue
       const gap = Math.max(0, dir.angleTo(trunk.dir) * PLANET_RADIUS - (trunk.radius ?? 0))
       if (gap < treeGap) treeGap = gap
@@ -1261,6 +1282,62 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     root.visible = Boolean(mask.houses || mask.trees || mask.lamps || mask.cars)
   }
 
+  const zeroScale = new THREE.Vector3(1e-4, 1e-4, 1e-4)
+
+  /** Hide or restore a town tree instance. Chopped trees leave collision and draw disabled until restored. */
+  const setTreeAlive = (index, alive) => {
+    const trunk = trunks[index]
+    if (!trunk?.dir) return false
+    const was = trunk.alive !== false
+    const next = alive !== false
+    if (was === next) return false
+    trunk.alive = next
+    trunk.radius = next ? trunk.collisionRadius ?? trunk.radius : 0
+    const scale = next ? trunk.scale ?? 1 : 0
+    const ground = trunk.groundRadius ?? PLANET_RADIUS
+    const forward = trunk.forward ?? new THREE.Vector3(0, 0, 1)
+    if (next) {
+      writeInstance(kinds.trunks, index, trunk.dir, forward, scale, ground)
+      writeInstance(kinds.canopies, index, trunk.dir, forward, scale, ground)
+    } else {
+      sideVec.crossVectors(trunk.dir, forward)
+      if (sideVec.lengthSq() < 1e-10) sideVec.set(1, 0, 0)
+      basis.makeBasis(sideVec.normalize(), trunk.dir, forward)
+      quat.setFromRotationMatrix(basis)
+      posVec.copy(trunk.dir).multiplyScalar(ground)
+      matrix.compose(posVec, quat, zeroScale)
+      kinds.trunks.mesh.setMatrixAt(index, matrix)
+      kinds.canopies.mesh.setMatrixAt(index, matrix)
+    }
+    kinds.trunks.mesh.instanceMatrix.needsUpdate = true
+    kinds.canopies.mesh.instanceMatrix.needsUpdate = true
+    return true
+  }
+
+  const isTreeAlive = (index) => {
+    const trunk = trunks[index]
+    return Boolean(trunk && trunk.alive !== false && trunk.radius > 0)
+  }
+
+  /** Nearest living tree within `maxDist` world units; returns `{ index, dist, trunk }` or null. */
+  const nearestTree = (dir, maxDist = 1.4) => {
+    if (!dir || !trunks.length) return null
+    const reach = Math.cos(maxDist / PLANET_RADIUS)
+    let best = null
+    let bestDist = maxDist
+    for (let i = 0; i < trunks.length; i++) {
+      const trunk = trunks[i]
+      if (!trunk || trunk.alive === false || !(trunk.radius > 0)) continue
+      if (dir.dot(trunk.dir) < reach) continue
+      const dist = dir.angleTo(trunk.dir) * PLANET_RADIUS
+      if (dist < bestDist) {
+        bestDist = dist
+        best = { index: i, dist, trunk }
+      }
+    }
+    return best
+  }
+
   return {
     root,
     roadTexture,
@@ -1276,6 +1353,11 @@ export function createPlanetTown({ gradientMap, makeInk }) {
     inspectMeshes,
     identifyPick,
     setProcess,
+    setTreeAlive,
+    isTreeAlive,
+    nearestTree,
+    /** Unit-sphere samples along painted roads (for infrastructure / navigation checks). */
+    getRoadPoints: () => roadPoints,
     /** 'loading' | 'ready' | 'partial' | 'failed' for the GLB houses. */
     modelStatus: () => modelStatus,
     /** Models that did not load: `{ kind, url, error }`. */

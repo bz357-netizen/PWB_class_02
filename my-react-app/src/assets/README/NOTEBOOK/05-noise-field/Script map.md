@@ -105,3 +105,28 @@ Important exports from `noise.js`:
 | Change 2D preview colors | `NoiseMap2D.jsx` (`paletteColor`) |
 
 Keep 3D in `GalaxyCanvas.jsx`. Keep buttons in `App.jsx`. That split is the class rule from [[Three.js & React Resources]].
+
+## Planet (final view)
+
+| File | Role |
+|---|---|
+| `PlanetCanvas.jsx` | Planet scene loop: mesh, town, robots, villagers, trails, ocean |
+| `planet.js` | Noise height on the sphere, color stops, debug defaults |
+| `planetTown.js` | Roads, houses, trees, lamps, cars on dry land |
+| `planetWalker.js` | Capsule walk on the mesh; walls, trunks, cars |
+| `planetAgent.js` | Four robots: roam, talk, drive |
+| `planetVillagers.js` | Household villagers only (capacity, leave/return) |
+| `planetInfrastructure.js` | Bridge/road requests from trips; approve-only status |
+| `planetWorldMods.js` | Chop / mine / farm / gather + inventory markers |
+| `planetTrails.js` | Red agent trails, blue villager trails on the surface |
+| `debugLayers.js` | World Inspector button groups |
+| `worldProcess.js` / `ProcessFilm.jsx` | Tiny Glade-style process film |
+
+| I want to… | Open |
+|---|---|
+| Change World Inspector buttons | `App.jsx` (`WorldInspectorPanel`), `debugLayers.js` |
+| Change trail look | `planetTrails.js` |
+| Change villager households | `planetVillagers.js` |
+| Change bridge/road requests | `planetInfrastructure.js` |
+| Change house / road rules | `planetTown.js` |
+

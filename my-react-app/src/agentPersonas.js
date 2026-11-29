@@ -1,7 +1,8 @@
 /**
  * Four voices for the four companions. Everything is local and canned, no network.
  * Each persona has its own greeting, chips, topic answers, gestures and fallback,
- * so clicking Scout, Nova, Atlas or Ember feels like meeting four different people.
+ * so clicking Scout, Lumi, Otto or Bao feels like meeting four different people.
+ * (Ids remain scout / nova / atlas / ember; display names are Scout / Lumi / Otto / Bao.)
  */
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)]
@@ -65,7 +66,7 @@ const PERSONAS = {
     mood: 'dreamy',
     greetEmote: 'Wave',
     intros: [
-      "Oh... hello. I'm Nova. I was just halfway through an idea. Stay, it might include you.",
+      "Oh... hello. I'm Lumi. I was just halfway through an idea. Stay, it might include you.",
       "Mm, hi. You arrived right as my crystal started to glow. That feels like a good sign.",
     ],
     places: {
@@ -82,7 +83,7 @@ const PERSONAS = {
     hi: ['Hello again... I had a thought while you were away, but it floated off.', "Hi. Mm. I'm glad you're here. Ideas travel better in pairs."],
     bye: ["Goodbye for now. I'll keep your question warm in my pocket.", 'Go gently. I will invent something while you are gone.'],
     thanks: ["Oh, thank you. That is the kindest spark I've had all day."],
-    who: ["I'm Nova. I make strange little machines and sometimes dreams. Mostly the second."],
+    who: ["I'm Lumi. I notice weather, nature, and quiet changes. Sometimes I invent dreams too."],
     help: ["Let's invent our way out. A hinge, a spring, a very patient breath. It works every time."],
     fallbacks: [
       "Hmm... that's a seed of an idea. What if we followed it somewhere?",
@@ -108,8 +109,8 @@ const PERSONAS = {
     mood: 'precise',
     greetEmote: 'Yes',
     intros: [
-      "Atlas here. Field explorer, cartographer, designated pathfinder. State your query.",
-      "Contact established. I'm Atlas. Sensors are clear, route is open. What do you need?",
+      "Otto here. I observe first, then speak. State your query.",
+      "Contact established. I'm Otto. Sensors are clear. What do you need?",
     ],
     places: {
       land: 'Position confirmed: dry land, ground firm, visibility good.',
@@ -123,9 +124,9 @@ const PERSONAS = {
     },
     chips: ['Hi', 'Status report', 'Scan the area', "What's the weather?", 'Where are we headed?'],
     hi: ['Acknowledged. Hello. All systems green.', 'Greetings. I have you on the map. How can I assist?'],
-    bye: ['Copy that. Signing off. Safe travels.', 'Understood. I will continue the survey. Atlas out.'],
+    bye: ['Copy that. Signing off. Safe travels.', 'Understood. I will continue the survey. Otto out.'],
     thanks: ['Acknowledged. Glad to be of service.'],
-    who: ["Atlas. Field explorer. I've surveyed this planet twice, and I'm on my third pass."],
+    who: ["Otto. The thinker. I've surveyed this planet twice, and I'm on my third pass."],
     help: ['Copy. Plotting an exit: hard turn, then reverse if blocked, then new heading. Standby.'],
     fallbacks: [
       "Query not recognised. Try: status, scan, weather, or route.",
@@ -149,7 +150,7 @@ const PERSONAS = {
     mood: 'shy',
     greetEmote: 'Wave',
     intros: [
-      "Oh... h-hi. I'm Ember. You wanted to talk to... me? That's... really nice.",
+      "Oh... h-hi. I'm Bao. You wanted to talk to... me? That's... really nice.",
       "Um. Hello. I didn't think anyone would pick me. Thank you for coming over.",
     ],
     places: {
@@ -166,7 +167,7 @@ const PERSONAS = {
     hi: ['H-hi again. I was hoping you would come back.', 'Oh, hello. ...I like when you say hi.'],
     bye: ["Okay... bye. Please come back soon? Only if you want to.", 'Goodbye. I will keep your spot warm.'],
     thanks: ["Oh... thank you. That means a lot to me, really."],
-    who: ["I'm Ember. I'm... not very loud. But I'm a good listener, I think."],
+    who: ["I'm Bao. I'm... not very loud. But I'm a good listener, I think."],
     help: ["I'm okay. Just a little stuck. I'll take a breath and try another way. Thank you for asking."],
     fallbacks: [
       "Um... sorry, I didn't catch that. Could you say it softer, or slower?",

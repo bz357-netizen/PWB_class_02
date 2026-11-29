@@ -17,49 +17,93 @@ const FACE_SHIFT = GRID_SIZE * 0.37
 
 export const MAX_COLOR_STOPS = 8
 
+/** Default semantic labels for elevation color stops (UI only — does not change geometry). */
+export const DEFAULT_STOP_NAMES = [
+  'Deep Ocean',
+  'Shallow Water',
+  'Sand / Beach',
+  'Grassland',
+  'Forest',
+  'Mountain',
+  'Snow / Rock',
+]
+
 export const PLANET_DETAILS = [32, 64, 128, 192]
 
 export const PLANET_MAPPINGS = [
   {
     id: 'noise3d',
-    label: '3D noise',
-    note: 'Each point reads the noise at its direction n̂ in 3D space. No seam and no pinch. Gray–Scott, Erosion, Waves, and Diffusion only exist on the flat grid, so those layers fall back to Triplanar.',
+    label: 'Even texture',
+    note: 'Paints the ground evenly all around the planet, with no stretch at the poles.',
   },
   {
     id: 'wrap',
-    label: 'Triplanar',
-    note: 'Three flat samples, one per axis, blended by how the ground faces. No seam and no pinch.',
+    label: 'Smooth blend',
+    note: 'Blends the landscape from three sides so seams stay soft.',
   },
   {
     id: 'equirect',
-    label: '2D map',
-    note: 'The flat xz grid is stretched over longitude and latitude. Watch the seam at the date line and the streaks at the poles.',
+    label: 'Wrapped map',
+    note: 'Wraps a flat map onto the globe. You may notice a join line or stretch near the poles.',
   },
 ]
 
 export const PLANET_MESHES = [
   {
     id: 'uv',
-    label: 'UV rings',
-    note: 'Detail segments around and the same number from pole to pole. Every ring has the same count, so cells crowd into slivers at the poles. The seam column keeps its own vertices so u runs from 0 to 1 for textures.',
+    label: 'Globe grid',
+    note: 'A classic globe mesh. Finer near the equator; cells get skinny at the poles.',
   },
   {
     id: 'cube',
-    label: 'Cube',
-    note: 'Six grids pushed out to a ball. Cells stay close to the same size everywhere.',
+    label: 'Even grid',
+    note: 'Keeps land patches a similar size everywhere on the planet.',
   },
 ]
 
 export function createColorStops() {
   return [
-    { at: 0, color: '#3f8187' },
-    { at: 0.44, color: '#6db5ad' },
-    { at: 0.5, color: '#efe2bb' },
-    { at: 0.55, color: '#93c573' },
-    { at: 0.68, color: '#4f9158' },
-    { at: 0.82, color: '#a89d8c' },
-    { at: 0.92, color: '#f7f3e8' },
+    { at: 0, color: '#3f8187', name: 'Deep Ocean' },
+    { at: 0.44, color: '#6db5ad', name: 'Shallow Water' },
+    { at: 0.5, color: '#efe2bb', name: 'Sand / Beach' },
+    { at: 0.55, color: '#93c573', name: 'Grassland' },
+    { at: 0.68, color: '#4f9158', name: 'Forest' },
+    { at: 0.82, color: '#a89d8c', name: 'Mountain' },
+    { at: 0.92, color: '#f7f3e8', name: 'Snow / Rock' },
   ]
+}
+
+/** Pick a sensible editable label for a new stop from its elevation and neighbors. */
+export function suggestStopName(at, existing = []) {
+  const used = new Set(
+    existing.map((stop) => String(stop?.name ?? '').trim().toLowerCase()).filter(Boolean),
+  )
+  const byHeight =
+    at < 0.2
+      ? 'Deep Ocean'
+      : at < 0.48
+        ? 'Shallow Water'
+        : at < 0.53
+          ? 'Sand / Beach'
+          : at < 0.62
+            ? 'Grassland'
+            : at < 0.75
+              ? 'Forest'
+              : at < 0.88
+                ? 'Mountain'
+                : 'Snow / Rock'
+  if (!used.has(byHeight.toLowerCase())) return byHeight
+  for (const label of DEFAULT_STOP_NAMES) {
+    if (!used.has(label.toLowerCase())) return label
+  }
+  let n = 2
+  while (used.has(`zone ${n}`)) n += 1
+  return `Zone ${n}`
+}
+
+export function normalizeStopName(value, fallback = 'Zone') {
+  const text = String(value ?? '').trim().slice(0, 28)
+  return text || fallback
 }
 
 export function sortedStops(stops) {
@@ -365,5 +409,8 @@ export function createDebugParams() {
     hideTown: false,
     hideInk: false,
     hideAgent: false,
+    agentTrails: false,
+    villagerTrails: false,
+    clearTrailsAt: 0,
   }
 }

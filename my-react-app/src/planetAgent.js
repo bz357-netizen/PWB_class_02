@@ -26,14 +26,15 @@ import {
   shouldSeek,
   shouldWander,
 } from './agentEnvBehavior.js'
+import { SOCIETY, createSociety } from './agentSociety.js'
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/RobotExpressive.glb`
 
 export const AGENT_DESIGNS = [
-  { id: 'scout', name: 'Scout', color: '#239bd0', role: 'Playful companion', description: 'Glossy blue shell, floppy ears, and luminous eyes.' },
-  { id: 'nova', name: 'Nova', color: '#8c65c3', role: 'Dreamy inventor', description: 'Long ears, a crystal heart, and a creative toolkit.' },
-  { id: 'atlas', name: 'Atlas', color: '#858c78', role: 'Field explorer', description: 'Twin cameras, exposed actuators, and rugged armor.' },
-  { id: 'ember', name: 'Ember', color: '#aa3c60', role: 'Gentle friend', description: 'Warm eyes, a little muzzle, and a stitched berry scarf.' },
+  { id: 'scout', name: 'Scout', color: '#239bd0', role: 'The Playful Companion', description: 'Glossy blue shell, floppy ears, and luminous eyes.' },
+  { id: 'nova', name: 'Lumi', color: '#8c65c3', role: 'The Dreamer', description: 'Long ears, a crystal heart, and a creative toolkit.' },
+  { id: 'atlas', name: 'Otto', color: '#858c78', role: 'The Thinker', description: 'Twin cameras, exposed actuators, and rugged armor.' },
+  { id: 'ember', name: 'Bao', color: '#aa3c60', role: 'The Gentle Soul', description: 'Warm eyes, a little muzzle, and a stitched berry scarf.' },
 ]
 export const agentDesign = (id) => AGENT_DESIGNS.find(item => item.id === id) ?? AGENT_DESIGNS[0]
 
@@ -41,12 +42,41 @@ export const agentDesign = (id) => AGENT_DESIGNS.find(item => item.id === id) ??
  * How each companion carries itself while nobody is talking to it.
  * speed: walking pace multiplier. every: seconds between idle gestures.
  * pause: how long it stops to look around. chance: odds a gesture beats a pause.
+ * Sociability fields feed the society layer (who starts chats, who joins, who lingers).
  */
 export const AGENT_PERSONALITY = {
-  scout: { speed: 1.15, emotes: ['Jump', 'Wave', 'ThumbsUp', 'Punch'], every: [4, 8], pause: [0.8, 1.6], chance: 0.8 },
-  nova: { speed: 0.85, emotes: ['Yes', 'Wave', 'ThumbsUp'], every: [6, 11], pause: [2.5, 4.5], chance: 0.45 },
-  atlas: { speed: 1, emotes: ['Yes', 'No'], every: [10, 18], pause: [1, 2], chance: 0.3 },
-  ember: { speed: 0.8, emotes: ['Wave', 'ThumbsUp'], every: [10, 16], pause: [2, 3.5], chance: 0.3 },
+  scout: {
+    speed: 1.15,
+    emotes: ['Jump', 'Wave', 'ThumbsUp', 'Punch'],
+    every: [4, 8],
+    pause: [0.8, 1.6],
+    chance: 0.8,
+    ...SOCIETY.scout,
+  },
+  nova: {
+    speed: 0.85,
+    emotes: ['Yes', 'Wave', 'ThumbsUp'],
+    every: [6, 11],
+    pause: [2.5, 4.5],
+    chance: 0.45,
+    ...SOCIETY.nova,
+  },
+  atlas: {
+    speed: 1,
+    emotes: ['Yes', 'No'],
+    every: [10, 18],
+    pause: [1, 2],
+    chance: 0.3,
+    ...SOCIETY.atlas,
+  },
+  ember: {
+    speed: 0.8,
+    emotes: ['Wave', 'ThumbsUp'],
+    every: [10, 16],
+    pause: [2, 3.5],
+    chance: 0.3,
+    ...SOCIETY.ember,
+  },
 }
 
 export const AGENT_MODES = [
@@ -189,7 +219,7 @@ export function createPlanetAgent() {
     // Social state. `social` is { phase: 'approach' | 'talk', look: Vector3 } while in an encounter.
     social: null,
     cooldown: 8 + Math.random() * 14,
-    selfTimer: 25 + Math.random() * 50,
+    selfTimer: 6 + Math.random() * 12,
     eventCool: { car: 0, lost: 0 },
     eventTimer: 1,
     wasTalking: false,
@@ -439,7 +469,8 @@ export function createPlanetAgent() {
   // (no timers), so nothing can outlive the scene and nothing keeps running while it is hidden.
   // -------------------------------------------------------------------------------------------
   const memory = createMemory()
-  const world = { walls: [], cars: [] }
+  const society = createSociety()
+  const world = { walls: [], cars: [], trunks: [] }
   const pairCooldown = new Map()
   const poked = {}
   const pending = []
@@ -447,8 +478,9 @@ export function createPlanetAgent() {
   let listener = null
   let session = null
   let clock = 0
-  let sessionCooldown = between([20, 34])
-  let nudgeTimer = between([45, 75])
+  // Short first wait so visitors see an encounter soon; later cooldowns stay longer.
+  let sessionCooldown = between([6, 12])
+  let nudgeTimer = between([14, 24])
   let scanTimer = 0
   let lastWeather = null
   let lastPhase = null
@@ -461,6 +493,37 @@ export function createPlanetAgent() {
 
   const emit = (event) => listener?.(event)
   const pairKey = (a, b) => (a < b ? `${a}+${b}` : `${b}+${a}`)
+
+  /** Focal point for a recurring meeting: lake shore, tree shade, or group midpoint. */
+  const meetingFocus = (place, members) => {
+    const mid = new THREE.Vector3()
+    for (const member of members) mid.add(member.walker.dir)
+    if (members.length) mid.normalize()
+    else mid.set(0, 1, 0)
+    if (place === 'lake') {
+      for (const wall of world.walls ?? []) {
+        if (!wall?.dir) continue
+        // Prefer dry doorsteps near water-marked houses if present; else stay near the group.
+        if (wall.kind === 'water' || wall.terrain === 'water') continue
+      }
+      // Nudge toward the equator-ish horizon from the group so walks feel lakeside-ish.
+      return mid.clone().add(new THREE.Vector3(0.15, -0.05, 0.1)).normalize()
+    }
+    if (place === 'quiet') {
+      let best = null
+      let bestDot = -1
+      for (const trunk of world.trunks ?? []) {
+        if (!trunk?.dir) continue
+        const d = trunk.dir.dot(mid)
+        if (d > bestDot) {
+          bestDot = d
+          best = trunk.dir
+        }
+      }
+      return best ? best.clone() : mid
+    }
+    return mid
+  }
   const liveBubbles = () => {
     for (let i = bubbleEnds.length - 1; i >= 0; i -= 1) if (bubbleEnds[i] <= clock) bubbleEnds.splice(i, 1)
     return bubbleEnds.length
@@ -535,34 +598,54 @@ export function createPlanetAgent() {
     if (!current) return
     session = null
     const done = reason === 'done'
+    const ids = current.members.map((member) => member.id)
+    society.recordEncounter(ids, current.plan?.topic ?? current.meeting?.topic ?? null, clock, done)
+    if (done && current.meeting) society.recordMeeting(current.meeting.id, clock)
     for (const member of current.members) {
       member.social = null
-      member.cooldown = done ? between([32, 58]) : between([10, 20])
-      member.autoPause = 0
+      const peer = current.members.find((other) => other !== member)
+      const linger = done && peer && Math.random() < society.lingerChance(member.id, peer.id)
+      // Introverts / close friends often pause together before roaming again.
+      member.cooldown = done
+        ? linger
+          ? between([8, 16])
+          : between([28, 54]) * (1.15 - (SOCIETY[member.id]?.sociability ?? 0.5) * 0.35)
+        : between([10, 20])
+      member.autoPause = linger ? between([2.5, 5.5]) : 0
       member.autoTimer = between(member.personality.every)
       member.moodHold = 0
-      if (done) {
-        const partner = current.members.find((other) => other !== member)
-        if (partner) faceAway(member, partner.walker.dir)
-      }
+      if (done && peer && !linger) faceAway(member, peer.walker.dir)
     }
     for (let i = 0; i < current.members.length; i += 1) {
       for (let j = i + 1; j < current.members.length; j += 1) {
         const key = pairKey(current.members[i].id, current.members[j].id)
-        pairCooldown.set(key, done ? between([75, 125]) : between([25, 45]))
+        const warm = society.warmth(current.members[i].id, current.members[j].id)
+        pairCooldown.set(
+          key,
+          done ? between([55, 110]) * (1.25 - warm * 0.45) : between([22, 40]),
+        )
       }
     }
-    sessionCooldown = done ? between([12, 22]) : between([6, 10])
-    nudgeTimer = between([45, 80])
-    const ids = current.members.map((member) => member.id)
+    sessionCooldown = done ? between([10, 20]) : between([6, 10])
+    nudgeTimer = between([40, 75])
     if (!done) emit({ type: 'cancel', ids, source: 'encounter' })
-    emit({ type: 'encounter', phase: 'end', members: ids, reason })
+    emit({
+      type: 'encounter',
+      phase: 'end',
+      members: ids,
+      reason,
+      meeting: current.meeting?.id ?? null,
+      topic: current.plan?.topic ?? null,
+    })
+    society.flush(clock)
   }
 
-  const startSession = (members) => {
+  const startSession = (members, options = {}) => {
     const ids = members.map((member) => member.id)
-    const plan = buildEncounter(ids, dialogueCtx(members), memory)
+    const forceTopic = options.topic ?? null
+    const plan = buildEncounter(ids, dialogueCtx(members), memory, forceTopic)
     if (!plan.lines.length) return false
+    const focus = options.focus ?? null
     let longest = 0
     for (const member of members) {
       let target = null
@@ -576,20 +659,47 @@ export function createPlanetAgent() {
         }
       }
       longest = Math.max(longest, best)
-      member.social = { phase: 'approach', target, look: target.walker.dir, stop: STOP_DISTANCE + Math.random() * 0.25 }
+      // Small ring around a shared meeting focus so they do not stack.
+      let lookDir = target.walker.dir
+      if (focus) {
+        const tangent = tmpC.crossVectors(focus, new THREE.Vector3(0, 1, 0))
+        if (tangent.lengthSq() < 1e-8) tmpC.crossVectors(focus, new THREE.Vector3(1, 0, 0))
+        tangent.normalize()
+        lookDir = focus
+          .clone()
+          .addScaledVector(tangent, (member.index - 1.5) * 0.12)
+          .normalize()
+      }
+      member.social = {
+        phase: 'approach',
+        target,
+        look: new THREE.Vector3().copy(lookDir),
+        stop: STOP_DISTANCE + Math.random() * 0.28 + (focus ? 0.15 : 0),
+        meeting: options.meeting?.id ?? null,
+      }
     }
     session = {
       members,
       ids,
       plan,
+      meeting: options.meeting ?? null,
+      focus,
       phase: 'gather',
       t: 0,
-      limit: Math.min(24, 5 + longest * 1.4),
+      limit: Math.min(26, 5 + longest * 1.4),
       index: -1,
       wait: 0.5,
       speaker: null,
     }
-    emit({ type: 'encounter', phase: 'start', members: ids, topic: plan.topic })
+    emit({
+      type: 'encounter',
+      phase: 'start',
+      members: ids,
+      topic: plan.topic,
+      meeting: options.meeting
+        ? { id: options.meeting.id, label: options.meeting.label, activity: options.meeting.activity }
+        : null,
+    })
     return true
   }
 
@@ -668,29 +778,63 @@ export function createPlanetAgent() {
   const scan = () => {
     const ready = agents.filter((agent) => free(agent) && agent.cooldown <= 0)
     if (ready.length < 2) return
-    const pairs = []
+
+    // Recurring society meetings (morning walk / evening talk / quiet time).
+    const due = society.pollMeeting(clock, envSnap.phase, ready.map((agent) => agent.id))
+    if (due) {
+      const members = due.members.map((id) => byId(id)).filter((agent) => free(agent))
+      if (members.length >= 2) {
+        const focus = meetingFocus(due.meeting.place, members)
+        if (startSession(members, { meeting: due.meeting, topic: due.meeting.topic, focus })) return
+      }
+    }
+
+    const scored = []
     for (let i = 0; i < ready.length; i += 1) {
       for (let j = i + 1; j < ready.length; j += 1) {
         if ((pairCooldown.get(pairKey(ready[i].id, ready[j].id)) ?? 0) > 0) continue
-        pairs.push({ a: ready[i], b: ready[j], d: arc(ready[i].walker.dir, ready[j].walker.dir) })
+        const d = arc(ready[i].walker.dir, ready[j].walker.dir)
+        const weight =
+          (society.approachWeight(ready[i].id, ready[j].id) +
+            society.approachWeight(ready[j].id, ready[i].id)) *
+          0.5
+        scored.push({ a: ready[i], b: ready[j], d, weight })
       }
     }
-    if (!pairs.length) return
-    pairs.sort((p, q) => p.d - q.d)
-    const best = pairs[0]
-    const met = best.d < ENCOUNTER_RANGE && Math.random() < 0.6
-    const nudged = nudgeTimer <= 0 && best.d < NUDGE_RANGE
+    if (!scored.length) return
+    scored.sort((p, q) => {
+      const ps = p.weight / (0.4 + p.d)
+      const qs = q.weight / (0.4 + q.d)
+      return qs - ps || p.d - q.d
+    })
+    const best = scored[0]
+    const meetChance = Math.min(0.92, 0.35 + best.weight * 0.55)
+    const met = best.d < ENCOUNTER_RANGE && Math.random() < meetChance
+    const nudged = nudgeTimer <= 0 && best.d < NUDGE_RANGE && best.weight > 0.2
     if (!met && !nudged) return
+
+    // Prefer scripted friendships when the pair matches.
+    let topic = null
+    const ids = [best.a.id, best.b.id]
+    if (ids.includes('scout') && ids.includes('atlas') && Math.random() < 0.55) topic = 'scout_otto'
+    else if (ids.includes('nova') && ids.includes('ember') && Math.random() < 0.62) topic = 'quiet_friends'
+    else if (ids.includes('nova') && ids.includes('atlas') && Math.random() < 0.5) topic = 'env_talk'
+
     const members = [best.a, best.b]
     const third = ready.find(
       (other) =>
         !members.includes(other) &&
-        (arc(other.walker.dir, best.a.walker.dir) < GROUP_RANGE || arc(other.walker.dir, best.b.walker.dir) < GROUP_RANGE) &&
+        (arc(other.walker.dir, best.a.walker.dir) < GROUP_RANGE ||
+          arc(other.walker.dir, best.b.walker.dir) < GROUP_RANGE) &&
         (pairCooldown.get(pairKey(other.id, best.a.id)) ?? 0) <= 0 &&
-        (pairCooldown.get(pairKey(other.id, best.b.id)) ?? 0) <= 0,
+        (pairCooldown.get(pairKey(other.id, best.b.id)) ?? 0) <= 0 &&
+        society.willJoin(other.id, ids),
     )
-    if (third && Math.random() < 0.45) members.push(third)
-    startSession(members)
+    if (third) {
+      members.push(third)
+      if (!topic && members.some((m) => m.id === 'nova') && members.some((m) => m.id === 'atlas')) topic = 'g_env'
+    }
+    startSession(members, { topic })
   }
 
   const selfTags = (agent, params, surface) => {
@@ -890,6 +1034,8 @@ export function createPlanetAgent() {
       }
     }
 
+    society.advanceMeetings(dt)
+
     if (session) stepSession(dt)
     else if (sessionCooldown <= 0) {
       scanTimer -= dt
@@ -918,8 +1064,8 @@ export function createPlanetAgent() {
       agent.selfTimer -= dt
       if (agent.selfTimer > 0) continue
       agent.selfTimer = 1.2
-      if (liveBubbles() >= 2 || clock - lastSelf < 18) continue
-      if (selfTalk(agent, selfTags(agent, params, surface))) agent.selfTimer = between([70, 140])
+      if (liveBubbles() >= 2 || clock - lastSelf < 10) continue
+      if (selfTalk(agent, selfTags(agent, params, surface))) agent.selfTimer = between([28, 55])
     }
   }
 
@@ -981,6 +1127,7 @@ export function createPlanetAgent() {
     }
     world.walls = walls
     world.cars = cars
+    world.trunks = trunks
     const focusedMoves = focusedMode.id === 'walk' || focusedMode.id === 'run'
     for (const agent of agents) {
       const focused = agent.id === focusId
@@ -1112,11 +1259,21 @@ export function createPlanetAgent() {
     isShown: () => root.visible,
     socialState: () => ({
       session: session
-        ? { members: session.ids, phase: session.phase, topic: session.plan.topic, line: session.index, lines: session.plan.lines.length }
+        ? {
+            members: session.ids,
+            phase: session.phase,
+            topic: session.plan.topic,
+            meeting: session.meeting?.id ?? null,
+            meetingLabel: session.meeting?.label ?? null,
+            line: session.index,
+            lines: session.plan.lines.length,
+          }
         : null,
       sessionCooldown: Math.round(sessionCooldown),
+      society: society.snapshot(),
       agents: agents.map((agent) => ({
         id: agent.id,
+        name: AGENT_DESIGNS.find((d) => d.id === agent.id)?.name ?? agent.id,
         social: agent.social?.phase ?? null,
         cooldown: Math.round(agent.cooldown),
         talking: agent.talking,
@@ -1136,6 +1293,7 @@ export function createPlanetAgent() {
         isPreview: envSnap.isPreview,
       },
     }),
+    societyInspect: (id) => society.inspectFor(id ?? focusId),
     dispose,
     getCollision: (id) => {
       const agent = byId(id ?? focusId)
